@@ -32,8 +32,8 @@ interface Round {
   round_no: number;
   planned_in: string;
   planned_out: string;
-  actual_in_at: string | null;
-  actual_out_at: string | null;
+  actual_in: string | null;
+  actual_out: string | null;
   status: "scheduled" | "in_service" | "finished";
   alert: "due_in" | "due_out" | null;
 }
@@ -90,7 +90,7 @@ function roundStatusBadge(r: Round) {
   if (r.status === "finished") return { text: "เสร็จแล้ว", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
   if (r.status === "in_service") return { text: "กำลังให้บริการ", cls: "bg-orange-100 text-orange-800 border-orange-300" };
   if (r.alert === "due_in") return { text: "ถึงเวลาเข้า", cls: "bg-amber-100 text-amber-800 border-amber-400" };
-  return { text: "รอเวลา", cls: "bg-gray-100 text-gray-600 border-gray-300" };
+  return { text: "รอเข้า", cls: "bg-gray-100 text-gray-600 border-gray-300" };
 }
 
 const POLL_MS = 30_000;
@@ -107,7 +107,6 @@ export default function HerbRoomPage() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"dashboard" | "new">("dashboard");
   const [busyRound, setBusyRound] = useState<number | null>(null);
-  const alertedRef = useRef<Set<number>>(new Set());
 
   // new-service form state
   const [keyword, setKeyword] = useState("");
@@ -115,6 +114,7 @@ export default function HerbRoomPage() {
   const [results, setResults] = useState<PatientResult[]>([]);
   const [searched, setSearched] = useState(false);
   const [patient, setPatient] = useState<PatientResult | null>(null);
+  const [serviceDateInput, setServiceDateInput] = useState(todayTH());
   const [totalRounds, setTotalRounds] = useState(1);
   const [rounds, setRounds] = useState<RoundInput[]>([{ planned_in: "", planned_out: "" }]);
   const [saving, setSaving] = useState(false);
@@ -129,23 +129,6 @@ export default function HerbRoomPage() {
       if (data?.success) {
         setSessions(data.sessions || []);
         setError("");
-        // เสียง/flash เมื่อมี alert ใหม่ (transition เป็น due)
-        for (const s of data.sessions || []) {
-          for (const r of s.rounds || []) {
-            if (r.alert && !alertedRef.current.has(r.id)) {
-              alertedRef.current.add(r.id);
-              try {
-                const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.connect(gain); gain.connect(ctx.destination);
-                osc.frequency.value = 880; gain.gain.value = 0.08;
-                osc.start(); osc.stop(ctx.currentTime + 0.25);
-                setTimeout(() => { osc.frequency.value = 660; osc.start(); osc.stop(ctx.currentTime + 0.25); }, 300);
-              } catch { /* ignore audio errors */ }
-            }
-          }
-        }
       } else {
         setError(data?.message || "โหลดข้อมูลไม่สำเร็จ");
       }
@@ -210,8 +193,18 @@ export default function HerbRoomPage() {
     if (!patient) { setFormError("กรุณาเลือกผู้รับบริการก่อน"); return; }
     for (let i = 0; i < rounds.length; i++) {
       const r = rounds[i];
-      if (!r.planned_in || !r.planned_out) { setFormError(`กรุณากำหนดเวลาเข้า-ออกรอบที่ ${i + 1}`); return; }
-      if (r.planned_in >= r.planned_out) { setFormError(`รอบที่ ${i + 1}: เวลาเข้าต้องน้อยกว่าเวลาออก`); return; }
+      // บังคับ format HH:MM 24 ชม. — รับ "9:00"/"9.00"/"22.30" แล้วเติม 0 ให้เป็น "09:00"
+      const norm = (v: string) => {
+        const m = v.trim().match(/^(\d{1,2})[:.](\d{2})$/);
+        if (!m) return null;
+        const h = parseInt(m[1], 10), mm = parseInt(m[2], 10);
+        if (h > 23 || mm > 59) return null;
+        return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+      };
+      const pin = norm(r.planned_in), pout = norm(r.planned_out);
+      if (!pin || !pout) { setFormError(`รอบที่ ${i + 1}: กรุณาระบุเวลาในรูปแบบ HH:MM (เช่น 09:30 หรือ 22.30)`); return; }
+      rounds[i] = { planned_in: pin, planned_out: pout };
+      if (pin >= pout) { setFormError(`รอบที่ ${i + 1}: เวลาเข้าต้องน้อยกว่าเวลาออก`); return; }
     }
     setSaving(true);
     try {
@@ -223,7 +216,7 @@ export default function HerbRoomPage() {
           patient_name: patient.name,
           id_card_number: patient.id_card_number,
           phone: patient.phone,
-          service_date: serviceDate === todayTH() ? undefined : serviceDate,
+          service_date: serviceDateInput,
           total_rounds: totalRounds,
           rounds,
           created_by: user?.name || "admin",
@@ -233,10 +226,12 @@ export default function HerbRoomPage() {
       if (data?.success) {
         setFormOk("บันทึกบริการเรียบร้อยแล้ว");
         setPatient(null);
+        setServiceDateInput(todayTH());
         setTotalRounds(1);
         setRounds([{ planned_in: "", planned_out: "" }]);
         setTab("dashboard");
-        fetchDashboard(serviceDate);
+        setServiceDate(serviceDateInput);
+        fetchDashboard(serviceDateInput);
       } else {
         setFormError(data?.message || "บันทึกไม่สำเร็จ");
       }
@@ -271,10 +266,44 @@ export default function HerbRoomPage() {
     setServiceDate(toISODate(d));
   };
 
+  // นับเฉพาะ alert ของเซสชันที่ user ปัจจุบันเป็นผู้บันทึก (created_by ตรงกับชื่อ admin)
   const alertCount = useMemo(
-    () => sessions.reduce((n, s) => n + s.rounds.filter(r => r.alert).length, 0),
-    [sessions]
+    () => sessions.reduce((n, s) =>
+      n + (s.created_by && s.created_by === user?.name
+        ? s.rounds.filter(r => r.alert).length
+        : 0), 0),
+    [sessions, user?.name]
   );
+
+  // ---------- เสียงแจ้งเตือนต่อเนื่องจนกว่าจะยืนยันครบ ----------
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const beep = useCallback(() => {
+    try {
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      const tone = (freq: number, when: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.frequency.value = freq; gain.gain.value = 0.08;
+        osc.start(ctx.currentTime + when);
+        osc.stop(ctx.currentTime + when + 0.22);
+      };
+      tone(880, 0);
+      tone(660, 0.28);
+    } catch { /* ignore audio errors */ }
+  }, []);
+
+  // มีรายการค้างยืนยัน (due_in/due_out) → beep ทุก 2 วินาที จนกว่า alert จะหมด
+  useEffect(() => {
+    if (alertCount === 0) return;
+    beep();
+    const t = setInterval(beep, 2000);
+    return () => clearInterval(t);
+  }, [alertCount, beep]);
 
   // ---------- guards ----------
   if (!isAdmin) {
@@ -394,9 +423,18 @@ export default function HerbRoomPage() {
             {/* step 2: rounds */}
             <div>
               <h2 className="font-semibold text-gray-800 mb-2 flex items-center gap-1">
-                <Clock className="w-4 h-4" /> 2. กำหนดจำนวนรอบและเวลาเข้า-ออก
+                <Clock className="w-4 h-4" /> 2. วันที่ให้บริการและจำนวนรอบ
               </h2>
-              <div className="flex items-center gap-2 mb-3">
+              <div className="flex items-center gap-3 mb-3 flex-wrap">
+                <label className="text-sm text-gray-600 flex items-center gap-1">
+                  วันที่:
+                  <input
+                    type="date"
+                    value={serviceDateInput}
+                    onChange={e => setServiceDateInput(e.target.value)}
+                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                  />
+                </label>
                 <span className="text-sm text-gray-600">จำนวนรอบ:</span>
                 <input
                   type="number"
@@ -413,12 +451,26 @@ export default function HerbRoomPage() {
                   <div key={i} className="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-2">
                     <span className="w-16 text-sm font-semibold text-gray-600">รอบ {i + 1}</span>
                     <label className="text-xs text-gray-500">เข้า
-                      <input type="time" value={r.planned_in} onChange={e => setRoundField(i, "planned_in", e.target.value)}
-                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={5}
+                        placeholder="HH:MM"
+                        value={r.planned_in}
+                        onChange={e => setRoundField(i, "planned_in", e.target.value)}
+                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm w-[4.5rem] text-center"
+                      />
                     </label>
                     <label className="text-xs text-gray-500">ออก
-                      <input type="time" value={r.planned_out} onChange={e => setRoundField(i, "planned_out", e.target.value)}
-                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm" />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={5}
+                        placeholder="HH:MM"
+                        value={r.planned_out}
+                        onChange={e => setRoundField(i, "planned_out", e.target.value)}
+                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm w-[4.5rem] text-center"
+                      />
                     </label>
                   </div>
                 ))}
@@ -469,6 +521,7 @@ export default function HerbRoomPage() {
               <div className="space-y-4">
                 {sessions.map(s => {
                   const sb = sessionStatusBadge(s.status);
+                  const isOwner = !!s.created_by && s.created_by === user?.name;
                   return (
                     <div key={s.id} className={`bg-white rounded-xl shadow overflow-hidden border-l-4 ${
                       s.status === "active" ? "border-l-blue-500" : s.status === "completed" ? "border-l-emerald-500" : "border-l-gray-400"
@@ -490,7 +543,7 @@ export default function HerbRoomPage() {
                       <div className="border-t border-gray-100 divide-y">
                         {s.rounds.map(r => {
                           const rb = roundStatusBadge(r);
-                          const hasAlert = !!r.alert;
+                          const hasAlert = !!r.alert && isOwner;
                           return (
                             <div key={r.id} className={`px-4 py-3 flex flex-wrap items-center gap-3 ${hasAlert ? "bg-amber-50" : ""}`}>
                               <div className="w-14 text-sm font-bold text-gray-500">รอบ {r.round_no}</div>
@@ -498,16 +551,16 @@ export default function HerbRoomPage() {
                                 <Clock className="w-3.5 h-3.5 inline mr-1 text-gray-400" />
                                 {r.planned_in} – {r.planned_out}
                               </div>
-                              {r.actual_in_at && (
-                                <div className="text-xs text-gray-500">เข้า {String(r.actual_in_at).slice(11, 16)}</div>
+                              {r.actual_in && (
+                                <div className="text-xs text-gray-500">เข้า {r.actual_in}</div>
                               )}
-                              {r.actual_out_at && (
-                                <div className="text-xs text-gray-500">ออก {String(r.actual_out_at).slice(11, 16)}</div>
+                              {r.actual_out && (
+                                <div className="text-xs text-gray-500">ออก {r.actual_out}</div>
                               )}
                               <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${rb.cls}`}>{rb.text}</span>
 
                               <div className="ml-auto flex gap-2">
-                                {r.status === "scheduled" && r.alert === "due_in" && (
+                                {r.status === "scheduled" && (
                                   <button
                                     onClick={() => roundAction(r.id, "enter")}
                                     disabled={busyRound === r.id}
@@ -517,7 +570,7 @@ export default function HerbRoomPage() {
                                     ยืนยันเข้าใช้บริการ
                                   </button>
                                 )}
-                                {r.status === "in_service" && r.alert === "due_out" && (
+                                {r.status === "in_service" && (
                                   <button
                                     onClick={() => roundAction(r.id, "finish")}
                                     disabled={busyRound === r.id}

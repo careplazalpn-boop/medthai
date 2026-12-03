@@ -7,9 +7,9 @@ import pool from "../../dbconnection/db";
  *
  * คืนรายการเซสชันบริการห้องอบสมุนไพรของวันที่นั้น พร้อมรอบย่อยทั้งหมด
  * และ flag แจ้งเตือนที่คำนวณจากเวลาไทยปัจจุบัน:
- *   - alert='due_in'   : ถึงเวลาเข้าแล้ว แต่ admin ยังไม่ยืนยัน (scheduled && now >= planned_in)
- *   - alert='due_out'  : หมดเวลาออกแล้ว แต่ admin ยังไม่ยืนยันสิ้นสุด (in_service && now >= planned_out)
- *   - alert=null       : ยังไม่ถึงเวลา / จัดการแล้ว
+ *   - alert='due_in'   : ถึงเวลาเข้าแล้ว (เฉพาะรอบ 2+ — รอบ 1 ไม่แจ้งเตือนเข้า)
+ *   - alert='due_out'  : หมดเวลาออกแล้ว แต่ admin ยังไม่ยืนยันสิ้นสุด
+ *   (frontend จะกรองอีกชั้นให้แจ้งเตือนเฉพาะ admin ที่เป็นผู้บันทึกเซสชันนั้น)
  */
 
 // เวลาไทยปัจจุบันเป็น "YYYY-MM-DD" และ "HH:MM" (Asia/Bangkok) — ไม่ผ่าน toISOString กัน timezone bug
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   try {
     const [sessionRows, roundRows]: any = await Promise.all([
       pool.query(
-        `SELECT id, service_date, hn, patient_name, id_card_number, phone,
+        `SELECT id, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, hn, patient_name, id_card_number, phone,
                 total_rounds, status, created_by, created_at
          FROM herb_room_sessions
          WHERE service_date = ?
@@ -48,7 +48,9 @@ export async function GET(req: NextRequest) {
       ),
       pool.query(
         `SELECT r.id, r.session_id, r.round_no, r.planned_in, r.planned_out,
-                r.actual_in_at, r.actual_out_at, r.status
+                DATE_FORMAT(r.actual_in_at, '%H:%i') AS actual_in,
+                DATE_FORMAT(r.actual_out_at, '%H:%i') AS actual_out,
+                r.status
          FROM herb_room_rounds r
          INNER JOIN herb_room_sessions s ON s.id = r.session_id
          WHERE s.service_date = ?
@@ -63,17 +65,18 @@ export async function GET(req: NextRequest) {
       const inMin = timeToMinutes(r.planned_in);
       const outMin = timeToMinutes(r.planned_out);
 
+      // due_out: หมดเวลาออกแล้ว / due_in: ถึงเวลาเข้า (เฉพาะรอบ 2+)
       let alert: string | null = null;
-      if (r.status === "scheduled" && nowMin >= inMin) alert = "due_in";
-      else if (r.status === "in_service" && nowMin >= outMin) alert = "due_out";
+      if (r.status === "in_service" && nowMin >= outMin) alert = "due_out";
+      else if (r.status === "scheduled" && Number(r.round_no) > 1 && nowMin >= inMin) alert = "due_in";
 
       list.push({
         id: r.id,
         round_no: r.round_no,
         planned_in: String(r.planned_in).slice(0, 5),
         planned_out: String(r.planned_out).slice(0, 5),
-        actual_in_at: r.actual_in_at,
-        actual_out_at: r.actual_out_at,
+        actual_in: r.actual_in || null,
+        actual_out: r.actual_out || null,
         status: r.status,
         alert,
       });

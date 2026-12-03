@@ -58,11 +58,6 @@ interface RoundInput {
 }
 
 // ---------------- helpers ----------------
-const THAI_MONTHS = [
-  "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
-  "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
-];
-
 function toISODate(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -75,7 +70,8 @@ function todayTH() {
 function formatThaiDate(iso: string) {
   const [y, m, d] = iso.split("-").map(Number);
   if (!y || !m || !d) return iso;
-  return `${d} ${THAI_MONTHS[m - 1]} ${y + 543}`;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(d)}/${p(m)}/${y + 543}`; // DD/MM/YYYY (พ.ศ.)
 }
 
 function sessionStatusBadge(s: Session["status"]) {

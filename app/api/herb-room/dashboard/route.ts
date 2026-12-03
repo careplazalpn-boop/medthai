@@ -1,0 +1,114 @@
+import { NextRequest, NextResponse } from "next/server";
+import pool from "../../dbconnection/db";
+
+/**
+ * GET /api/herb-room/dashboard?date=YYYY-MM-DD
+ *   (ไม่ส่ง date = วันนี้ตามเวลาไทย)
+ *
+ * คืนรายการเซสชันบริการห้องอบสมุนไพรของวันที่นั้น พร้อมรอบย่อยทั้งหมด
+ * และ flag แจ้งเตือนที่คำนวณจากเวลาไทยปัจจุบัน:
+ *   - alert='due_in'   : ถึงเวลาเข้าแล้ว แต่ admin ยังไม่ยืนยัน (scheduled && now >= planned_in)
+ *   - alert='due_out'  : หมดเวลาออกแล้ว แต่ admin ยังไม่ยืนยันสิ้นสุด (in_service && now >= planned_out)
+ *   - alert=null       : ยังไม่ถึงเวลา / จัดการแล้ว
+ */
+
+// เวลาไทยปัจจุบันเป็น "YYYY-MM-DD" และ "HH:MM" (Asia/Bangkok) — ไม่ผ่าน toISOString กัน timezone bug
+function todayTH(): string {
+  const nowTH = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const y = nowTH.getFullYear();
+  const m = String(nowTH.getMonth() + 1).padStart(2, "0");
+  const d = String(nowTH.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function nowMinutesTH(): number {
+  const nowTH = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  return nowTH.getHours() * 60 + nowTH.getMinutes();
+}
+
+function timeToMinutes(t: string): number {
+  const [h, m] = String(t).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+export async function GET(req: NextRequest) {
+  const dateParam = req.nextUrl.searchParams.get("date")?.trim() || "";
+  const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(dateParam) ? dateParam : todayTH();
+  const nowMin = nowMinutesTH();
+
+  try {
+    const [sessionRows, roundRows]: any = await Promise.all([
+      pool.query(
+        `SELECT id, service_date, hn, patient_name, id_card_number, phone,
+                total_rounds, status, created_by, created_at
+         FROM herb_room_sessions
+         WHERE service_date = ?
+         ORDER BY created_at ASC`,
+        [serviceDate]
+      ),
+      pool.query(
+        `SELECT r.id, r.session_id, r.round_no, r.planned_in, r.planned_out,
+                r.actual_in_at, r.actual_out_at, r.status
+         FROM herb_room_rounds r
+         INNER JOIN herb_room_sessions s ON s.id = r.session_id
+         WHERE s.service_date = ?
+         ORDER BY r.session_id ASC, r.round_no ASC`,
+        [serviceDate]
+      ),
+    ]);
+
+    const roundsBySession = new Map<number, any[]>();
+    for (const r of roundRows[0] || []) {
+      const list = roundsBySession.get(r.session_id) || [];
+      const inMin = timeToMinutes(r.planned_in);
+      const outMin = timeToMinutes(r.planned_out);
+
+      let alert: string | null = null;
+      if (r.status === "scheduled" && nowMin >= inMin) alert = "due_in";
+      else if (r.status === "in_service" && nowMin >= outMin) alert = "due_out";
+
+      list.push({
+        id: r.id,
+        round_no: r.round_no,
+        planned_in: String(r.planned_in).slice(0, 5),
+        planned_out: String(r.planned_out).slice(0, 5),
+        actual_in_at: r.actual_in_at,
+        actual_out_at: r.actual_out_at,
+        status: r.status,
+        alert,
+      });
+      roundsBySession.set(r.session_id, list);
+    }
+
+    const sessions = (sessionRows[0] || []).map((s: any) => ({
+      id: s.id,
+      service_date: s.service_date,
+      hn: s.hn || "",
+      patient_name: s.patient_name,
+      id_card_number: s.id_card_number || "",
+      phone: s.phone || "",
+      total_rounds: s.total_rounds,
+      status: s.status,
+      created_by: s.created_by || "",
+      created_at: s.created_at,
+      rounds: roundsBySession.get(s.id) || [],
+    }));
+
+    return NextResponse.json({
+      success: true,
+      service_date: serviceDate,
+      server_now_minutes: nowMin,
+      sessions,
+    });
+  } catch (error: any) {
+    console.error("herb-room dashboard error:", {
+      code: error?.code,
+      message: error?.sqlMessage || error?.message,
+    });
+    // ER_NO_SUCH_TABLE (1146) = ยังไม่ได้รัน database/herb-room.sql บน server
+    const message = error?.code === "ER_NO_SUCH_TABLE"
+      ? "ยังไม่ได้สร้างตารางฐานข้อมูล กรุณารัน database/herb-room.sql ก่อน"
+      : "เกิดข้อผิดพลาดในการเชื่อมต่อฐานข้อมูล";
+    return NextResponse.json({ success: false, message }, { status: 500 });
+  }
+}

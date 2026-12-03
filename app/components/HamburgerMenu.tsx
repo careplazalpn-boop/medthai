@@ -21,6 +21,7 @@ import {
   ChevronUp,
   ClipboardList,
   Search,
+  Leaf,
 } from "lucide-react";
 
 /**
@@ -291,6 +292,21 @@ export default function HamburgerMenu({ rightSlot }: HamburgerMenuProps) {
 
                 <div className="px-5 py-2 text-xs font-semibold uppercase tracking-widest text-amber-300">
                   จัดการระบบ
+                </div>
+
+                <div
+                  onClick={() => {
+                    setMenuOpen(false);
+                    router.push("/herb-room");
+                  }}
+                  className={`flex items-center gap-3 px-5 py-3 text-white transition cursor-pointer ${
+                    isActive("/herb-room")
+                      ? "bg-amber-600/40 hover:bg-amber-600"
+                      : "hover:bg-amber-600"
+                  }`}
+                >
+                  <Leaf className="w-4 h-4 text-emerald-400" />
+                  <span>บริการห้องอบสมุนไพร</span>
                 </div>
 
                 <div

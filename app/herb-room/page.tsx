@@ -1,0 +1,546 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Leaf,
+  Search,
+  UserCheck,
+  Clock,
+  CheckCircle2,
+  Loader2,
+  AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  X,
+  BellRing,
+} from "lucide-react";
+import { useAuth } from "@/context/AuthContext";
+
+// ---------------- Types ----------------
+interface PatientResult {
+  hn: string;
+  name: string;
+  id_card_number: string;
+  phone: string;
+  source: string;
+}
+
+interface Round {
+  id: number;
+  round_no: number;
+  planned_in: string;
+  planned_out: string;
+  actual_in_at: string | null;
+  actual_out_at: string | null;
+  status: "scheduled" | "in_service" | "finished";
+  alert: "due_in" | "due_out" | null;
+}
+
+interface Session {
+  id: number;
+  service_date: string;
+  hn: string;
+  patient_name: string;
+  id_card_number: string;
+  phone: string;
+  total_rounds: number;
+  status: "active" | "completed" | "cancelled";
+  created_by: string;
+  created_at: string;
+  rounds: Round[];
+}
+
+interface RoundInput {
+  planned_in: string;
+  planned_out: string;
+}
+
+// ---------------- helpers ----------------
+const THAI_MONTHS = [
+  "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+  "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+];
+
+function toISODate(d: Date) {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function todayTH() {
+  return toISODate(new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" })));
+}
+
+function formatThaiDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return `${d} ${THAI_MONTHS[m - 1]} ${y + 543}`;
+}
+
+function sessionStatusBadge(s: Session["status"]) {
+  switch (s) {
+    case "completed": return { text: "เสร็จสิ้น", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
+    case "cancelled": return { text: "ยกเลิก", cls: "bg-gray-200 text-gray-600 border-gray-300" };
+    default: return { text: "กำลังให้บริการ", cls: "bg-blue-100 text-blue-800 border-blue-300" };
+  }
+}
+
+function roundStatusBadge(r: Round) {
+  if (r.status === "finished") return { text: "เสร็จแล้ว", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+  if (r.status === "in_service") return { text: "กำลังให้บริการ", cls: "bg-orange-100 text-orange-800 border-orange-300" };
+  if (r.alert === "due_in") return { text: "ถึงเวลาเข้า", cls: "bg-amber-100 text-amber-800 border-amber-400" };
+  return { text: "รอเวลา", cls: "bg-gray-100 text-gray-600 border-gray-300" };
+}
+
+const POLL_MS = 30_000;
+
+export default function HerbRoomPage() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+
+  // dashboard state
+  const [serviceDate, setServiceDate] = useState(todayTH());
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [tab, setTab] = useState<"dashboard" | "new">("dashboard");
+  const [busyRound, setBusyRound] = useState<number | null>(null);
+  const alertedRef = useRef<Set<number>>(new Set());
+
+  // new-service form state
+  const [keyword, setKeyword] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<PatientResult[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [patient, setPatient] = useState<PatientResult | null>(null);
+  const [totalRounds, setTotalRounds] = useState(1);
+  const [rounds, setRounds] = useState<RoundInput[]>([{ planned_in: "", planned_out: "" }]);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+  const [formOk, setFormOk] = useState("");
+
+  // ---------- data ----------
+  const fetchDashboard = useCallback(async (date: string) => {
+    try {
+      const res = await fetch(`/api/herb-room/dashboard?date=${date}`);
+      const data = await res.json();
+      if (data?.success) {
+        setSessions(data.sessions || []);
+        setError("");
+        // เสียง/flash เมื่อมี alert ใหม่ (transition เป็น due)
+        for (const s of data.sessions || []) {
+          for (const r of s.rounds || []) {
+            if (r.alert && !alertedRef.current.has(r.id)) {
+              alertedRef.current.add(r.id);
+              try {
+                const ctx = new (window.AudioContext || (window as any).webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain); gain.connect(ctx.destination);
+                osc.frequency.value = 880; gain.gain.value = 0.08;
+                osc.start(); osc.stop(ctx.currentTime + 0.25);
+                setTimeout(() => { osc.frequency.value = 660; osc.start(); osc.stop(ctx.currentTime + 0.25); }, 300);
+              } catch { /* ignore audio errors */ }
+            }
+          }
+        }
+      } else {
+        setError(data?.message || "โหลดข้อมูลไม่สำเร็จ");
+      }
+    } catch {
+      setError("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    setLoading(true);
+    fetchDashboard(serviceDate);
+    const t = setInterval(() => fetchDashboard(serviceDate), POLL_MS);
+    return () => clearInterval(t);
+  }, [isAdmin, serviceDate, fetchDashboard]);
+
+  // ---------- actions ----------
+  const doSearch = async () => {
+    const kw = keyword.trim();
+    if (kw.length < 2) return;
+    setSearching(true);
+    setSearched(true);
+    setFormError("");
+    try {
+      const res = await fetch(`/api/herb-room/patients?keyword=${encodeURIComponent(kw)}`);
+      const data = await res.json();
+      setResults(data?.success ? data.users : []);
+      if (!data?.success) setFormError(data?.message || "ค้นหาไม่สำเร็จ");
+    } catch {
+      setFormError("เกิดข้อผิดพลาดในการค้นหา");
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const selectPatient = (p: PatientResult) => {
+    setPatient(p);
+    setResults([]);
+    setKeyword("");
+    setSearched(false);
+  };
+
+  const setRoundCount = (n: number) => {
+    const count = Math.max(1, Math.min(10, n));
+    setTotalRounds(count);
+    setRounds(prev => {
+      const next = [...prev];
+      while (next.length < count) next.push({ planned_in: "", planned_out: "" });
+      return next.slice(0, count);
+    });
+  };
+
+  const setRoundField = (idx: number, field: keyof RoundInput, value: string) => {
+    setRounds(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
+  };
+
+  const saveSession = async () => {
+    setFormError("");
+    setFormOk("");
+    if (!patient) { setFormError("กรุณาเลือกผู้รับบริการก่อน"); return; }
+    for (let i = 0; i < rounds.length; i++) {
+      const r = rounds[i];
+      if (!r.planned_in || !r.planned_out) { setFormError(`กรุณากำหนดเวลาเข้า-ออกรอบที่ ${i + 1}`); return; }
+      if (r.planned_in >= r.planned_out) { setFormError(`รอบที่ ${i + 1}: เวลาเข้าต้องน้อยกว่าเวลาออก`); return; }
+    }
+    setSaving(true);
+    try {
+      const res = await fetch("/api/herb-room/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hn: patient.hn,
+          patient_name: patient.name,
+          id_card_number: patient.id_card_number,
+          phone: patient.phone,
+          service_date: serviceDate === todayTH() ? undefined : serviceDate,
+          total_rounds: totalRounds,
+          rounds,
+          created_by: user?.name || "admin",
+        }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setFormOk("บันทึกบริการเรียบร้อยแล้ว");
+        setPatient(null);
+        setTotalRounds(1);
+        setRounds([{ planned_in: "", planned_out: "" }]);
+        setTab("dashboard");
+        fetchDashboard(serviceDate);
+      } else {
+        setFormError(data?.message || "บันทึกไม่สำเร็จ");
+      }
+    } catch {
+      setFormError("เกิดข้อผิดพลาดในการบันทึก");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const roundAction = async (roundId: number, action: "enter" | "finish") => {
+    setBusyRound(roundId);
+    try {
+      const res = await fetch("/api/herb-room/rounds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ round_id: roundId, action }),
+      });
+      const data = await res.json();
+      if (!data?.success) alert(data?.message || "ดำเนินการไม่สำเร็จ");
+      fetchDashboard(serviceDate);
+    } catch {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setBusyRound(null);
+    }
+  };
+
+  const shiftDate = (days: number) => {
+    const d = new Date(serviceDate + "T00:00:00");
+    d.setDate(d.getDate() + days);
+    setServiceDate(toISODate(d));
+  };
+
+  const alertCount = useMemo(
+    () => sessions.reduce((n, s) => n + s.rounds.filter(r => r.alert).length, 0),
+    [sessions]
+  );
+
+  // ---------- guards ----------
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen bg-gray-100 flex items-center justify-center p-4">
+        <div className="bg-white rounded-xl shadow p-8 text-center max-w-md">
+          <AlertTriangle className="w-12 h-12 text-amber-500 mx-auto mb-4" />
+          <h1 className="text-xl font-bold text-gray-800 mb-2">ไม่มีสิทธิ์เข้าถึง</h1>
+          <p className="text-gray-600 mb-4">หน้านี้สำหรับ Admin เท่านั้น</p>
+          <button onClick={() => router.push("/")} className="px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700">
+            กลับหน้าหลัก
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-100">
+      <div className="max-w-5xl mx-auto px-3 py-6 pt-20">
+        {/* header */}
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2">
+            <Leaf className="w-6 h-6 text-emerald-600" />
+            <h1 className="text-xl sm:text-2xl font-bold text-gray-800">บริการห้องอบสมุนไพร</h1>
+          </div>
+          {alertCount > 0 && (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-full text-sm font-semibold animate-pulse">
+              <BellRing className="w-4 h-4" />
+              {alertCount} รายการต้องดำเนินการ
+            </div>
+          )}
+        </div>
+
+        {/* tabs */}
+        <div className="flex gap-2 mb-4">
+          <button
+            onClick={() => setTab("dashboard")}
+            className={`px-4 py-2 rounded-lg font-semibold text-sm transition ${
+              tab === "dashboard" ? "bg-emerald-600 text-white" : "bg-white text-gray-700 hover:bg-gray-200"
+            }`}
+          >
+            สถานะประจำวัน
+          </button>
+          <button
+            onClick={() => setTab("new")}
+            className={`px-4 py-2 rounded-lg font-semibold text-sm transition flex items-center gap-1 ${
+              tab === "new" ? "bg-emerald-600 text-white" : "bg-white text-gray-700 hover:bg-gray-200"
+            }`}
+          >
+            <Plus className="w-4 h-4" /> บันทึกบริการใหม่
+          </button>
+        </div>
+
+        {/* ================= NEW SERVICE FORM ================= */}
+        {tab === "new" && (
+          <div className="bg-white rounded-xl shadow p-4 sm:p-6 space-y-4">
+            {/* step 1: patient search */}
+            <div>
+              <h2 className="font-semibold text-gray-800 mb-2 flex items-center gap-1">
+                <Search className="w-4 h-4" /> 1. ค้นหาผู้รับบริการ (HN / บัตรประชาชน / ชื่อ-สกุล / เบอร์โทร)
+              </h2>
+              {patient ? (
+                <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-lg px-4 py-3">
+                  <div>
+                    <div className="font-semibold text-gray-800">{patient.name}</div>
+                    <div className="text-xs text-gray-500">
+                      HN: {patient.hn || "-"} {patient.id_card_number ? `· บัตร: ${patient.id_card_number}` : ""} {patient.phone ? `· ${patient.phone}` : ""}
+                    </div>
+                  </div>
+                  <button onClick={() => setPatient(null)} className="text-red-500 hover:text-red-700" title="เปลี่ยนผู้รับบริการ">
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    <input
+                      value={keyword}
+                      onChange={e => setKeyword(e.target.value)}
+                      onKeyDown={e => e.key === "Enter" && doSearch()}
+                      placeholder="พิมพ์ HN / เลขบัตร / ชื่อ-สกุล / เบอร์โทร"
+                      className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    />
+                    <button
+                      onClick={doSearch}
+                      disabled={searching || keyword.trim().length < 2}
+                      className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1"
+                    >
+                      {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                      ค้นหา
+                    </button>
+                  </div>
+                  {searched && results.length === 0 && !searching && (
+                    <p className="text-sm text-gray-500 mt-2">ไม่พบผู้รับบริการที่ตรงกับคำค้น</p>
+                  )}
+                  {results.length > 0 && (
+                    <div className="mt-2 border border-gray-200 rounded-lg divide-y max-h-64 overflow-y-auto">
+                      {results.map((p, i) => (
+                        <button
+                          key={i}
+                          onClick={() => selectPatient(p)}
+                          className="w-full text-left px-3 py-2 hover:bg-emerald-50 text-sm flex justify-between items-center"
+                        >
+                          <span className="font-medium text-gray-800">{p.name}</span>
+                          <span className="text-xs text-gray-500">
+                            HN: {p.hn || "-"} {p.id_card_number ? `· บัตร: ${p.id_card_number}` : ""}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+
+            {/* step 2: rounds */}
+            <div>
+              <h2 className="font-semibold text-gray-800 mb-2 flex items-center gap-1">
+                <Clock className="w-4 h-4" /> 2. กำหนดจำนวนรอบและเวลาเข้า-ออก
+              </h2>
+              <div className="flex items-center gap-2 mb-3">
+                <span className="text-sm text-gray-600">จำนวนรอบ:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={totalRounds}
+                  onChange={e => setRoundCount(parseInt(e.target.value || "1", 10))}
+                  className="w-20 border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                />
+                <span className="text-sm text-gray-500">รอบ</span>
+              </div>
+              <div className="space-y-2">
+                {rounds.map((r, i) => (
+                  <div key={i} className="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-2">
+                    <span className="w-16 text-sm font-semibold text-gray-600">รอบ {i + 1}</span>
+                    <label className="text-xs text-gray-500">เข้า
+                      <input type="time" value={r.planned_in} onChange={e => setRoundField(i, "planned_in", e.target.value)}
+                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm" />
+                    </label>
+                    <label className="text-xs text-gray-500">ออก
+                      <input type="time" value={r.planned_out} onChange={e => setRoundField(i, "planned_out", e.target.value)}
+                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm" />
+                    </label>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {formError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">{formError}</p>}
+            {formOk && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">{formOk}</p>}
+
+            <button
+              onClick={saveSession}
+              disabled={saving || !patient}
+              className="w-full py-3 bg-emerald-600 text-white rounded-lg font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {saving ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
+              บันทึกบริการ
+            </button>
+            {!patient && <p className="text-xs text-gray-400 text-center">กรุณาเลือกผู้รับบริการก่อนบันทึก</p>}
+          </div>
+        )}
+
+        {/* ================= DASHBOARD ================= */}
+        {tab === "dashboard" && (
+          <div>
+            {/* date nav */}
+            <div className="flex items-center justify-between mb-4">
+              <button onClick={() => shiftDate(-1)} className="p-2 bg-white rounded-lg shadow hover:bg-gray-100">
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <div className="text-center">
+                <div className="font-bold text-gray-800">{formatThaiDate(serviceDate)}</div>
+                {serviceDate === todayTH() && <div className="text-xs text-emerald-600 font-semibold">วันนี้</div>}
+              </div>
+              <button onClick={() => shiftDate(1)} className="p-2 bg-white rounded-lg shadow hover:bg-gray-100">
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+
+            {loading ? (
+              <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>
+            ) : error ? (
+              <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">{error}</div>
+            ) : sessions.length === 0 ? (
+              <div className="bg-white rounded-xl shadow p-10 text-center text-gray-500">
+                ไม่มีรายการบริการในวันนี้
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {sessions.map(s => {
+                  const sb = sessionStatusBadge(s.status);
+                  return (
+                    <div key={s.id} className={`bg-white rounded-xl shadow overflow-hidden border-l-4 ${
+                      s.status === "active" ? "border-l-blue-500" : s.status === "completed" ? "border-l-emerald-500" : "border-l-gray-400"
+                    }`}>
+                      <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-gray-800 flex items-center gap-2">
+                            <UserCheck className="w-4 h-4 text-emerald-600" />
+                            {s.patient_name}
+                          </div>
+                          <div className="text-xs text-gray-500 mt-0.5">
+                            HN: {s.hn || "-"} {s.id_card_number ? `· บัตร: ${s.id_card_number}` : ""} {s.phone ? `· ${s.phone}` : ""}
+                            {" · "}{s.total_rounds} รอบ{ s.created_by ? ` · โดย ${s.created_by}` : ""}
+                          </div>
+                        </div>
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border ${sb.cls}`}>{sb.text}</span>
+                      </div>
+
+                      <div className="border-t border-gray-100 divide-y">
+                        {s.rounds.map(r => {
+                          const rb = roundStatusBadge(r);
+                          const hasAlert = !!r.alert;
+                          return (
+                            <div key={r.id} className={`px-4 py-3 flex flex-wrap items-center gap-3 ${hasAlert ? "bg-amber-50" : ""}`}>
+                              <div className="w-14 text-sm font-bold text-gray-500">รอบ {r.round_no}</div>
+                              <div className="text-sm text-gray-700">
+                                <Clock className="w-3.5 h-3.5 inline mr-1 text-gray-400" />
+                                {r.planned_in} – {r.planned_out}
+                              </div>
+                              {r.actual_in_at && (
+                                <div className="text-xs text-gray-500">เข้า {String(r.actual_in_at).slice(11, 16)}</div>
+                              )}
+                              {r.actual_out_at && (
+                                <div className="text-xs text-gray-500">ออก {String(r.actual_out_at).slice(11, 16)}</div>
+                              )}
+                              <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${rb.cls}`}>{rb.text}</span>
+
+                              <div className="ml-auto flex gap-2">
+                                {r.status === "scheduled" && r.alert === "due_in" && (
+                                  <button
+                                    onClick={() => roundAction(r.id, "enter")}
+                                    disabled={busyRound === r.id}
+                                    className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1"
+                                  >
+                                    {busyRound === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
+                                    ยืนยันเข้าใช้บริการ
+                                  </button>
+                                )}
+                                {r.status === "in_service" && r.alert === "due_out" && (
+                                  <button
+                                    onClick={() => roundAction(r.id, "finish")}
+                                    disabled={busyRound === r.id}
+                                    className="px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 disabled:opacity-50 flex items-center gap-1"
+                                  >
+                                    {busyRound === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                                    ยืนยันสิ้นสุดบริการ
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <p className="text-xs text-gray-400 text-center mt-4">อัปเดตอัตโนมัติทุก 30 วินาที</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

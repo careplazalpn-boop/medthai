@@ -333,10 +333,61 @@ export async function GET(req: Request) {
 }
 
 // 🗑️ DELETE: ลบ booking
+// ?id=xxx            → ลบรายการเดียวตาม id
+// ?purge=cancelled   → ลบรายการที่ status='ยกเลิก' ทั้งหมดตาม filter ปัจจุบัน (เฉพาะ admin role_id=909)
 export async function DELETE(req: Request) {
   try {
     const url = new URL(req.url);
     const id = url.searchParams.get("id");
+    const purgeCancelled = url.searchParams.get("purge") === "cancelled";
+
+    if (purgeCancelled) {
+      // ✅ เฉพาะแอดมิน (role_id 909) เท่านั้น
+      const roleId = Number(url.searchParams.get("role_id") || 0);
+      if (roleId !== 909) {
+        return NextResponse.json({ success: false, error: "ไม่มีสิทธิ์ลบข้อมูล" }, { status: 403 });
+      }
+
+      // สร้างเงื่อนไข filter เดียวกับ GET (date/provider/therapist/timeSlot)
+      const fDate = url.searchParams.get("date") || "";
+      const fTimeSlot = url.searchParams.get("timeSlot") || url.searchParams.get("timeslot") || url.searchParams.get("timeSlots") || "";
+      const fProvider = url.searchParams.get("provider") || "";
+      const fTherapist = url.searchParams.get("therapist") || "";
+
+      let cond = `b.status = 'ยกเลิก'`;
+      const params: any[] = [];
+      if (fDate && fDate !== "all") { cond += " AND b.date = ?"; params.push(fDate); }
+      if (fTimeSlot && fTimeSlot !== "all") {
+        cond += " AND REPLACE(REPLACE(TRIM(b.time_slot), '–', '-'), ' ', '') = REPLACE(?, ' ', '')";
+        params.push(fTimeSlot.trim());
+      }
+      if (fProvider && fProvider !== "all") { cond += " AND b.provider = ?"; params.push(fProvider); }
+      if (fTherapist && fTherapist !== "all") { cond += " AND b.therapist = ?"; params.push(fTherapist); }
+
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        // ลบ special_bed_bookings ที่ผูกกับคิวยกเลิกก่อน (กัน FK/ข้อมูลค้าง)
+        await conn.execute(
+          `DELETE sbb FROM special_bed_bookings sbb
+           INNER JOIN bookings b ON sbb.booking_id = b.id
+           WHERE ${cond}`,
+          params
+        );
+        const [result]: any = await conn.execute(
+          `DELETE b FROM bookings b WHERE ${cond}`,
+          params
+        );
+        await conn.commit();
+        return NextResponse.json({ success: true, deleted: result.affectedRows || 0 });
+      } catch (e) {
+        await conn.rollback();
+        throw e;
+      } finally {
+        conn.release();
+      }
+    }
+
     if (!id)
       return NextResponse.json({ success: false, error: "ไม่พบ id" }, { status: 400 });
 

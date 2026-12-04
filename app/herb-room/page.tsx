@@ -15,6 +15,7 @@ import {
   Plus,
   X,
   BellRing,
+  Trash2,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -253,9 +254,9 @@ export default function HerbRoomPage() {
     }
   };
 
-  const roundAction = async (roundId: number, action: "enter" | "finish" | "cancel") => {
-    const labels: Record<string, string> = { enter: "ยืนยันเข้าใช้บริการ", finish: "ยืนยันสิ้นสุดบริการ", cancel: "ยกเลิกรอบนี้" };
-    if (action === "cancel" && !confirm(`ยืนยัน${labels[action]}?`)) return;
+  const roundAction = async (roundId: number, action: "enter" | "finish" | "cancel" | "delete") => {
+    const labels: Record<string, string> = { enter: "ยืนยันเข้าใช้บริการ", finish: "ยืนยันสิ้นสุดบริการ", cancel: "ยกเลิกรอบนี้", delete: "ลบรอบนี้ออกจากระบบ" };
+    if ((action === "cancel" || action === "delete") && !confirm(`ยืนยัน${labels[action]}?`)) return;
     setBusyRound(roundId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
@@ -696,6 +697,17 @@ export default function HerbRoomPage() {
                                     className="px-3 py-1.5 border border-red-300 text-red-600 rounded-lg text-xs font-semibold hover:bg-red-50 disabled:opacity-50"
                                   >
                                     ยกเลิกรอบ
+                                  </button>
+                                )}
+                                {r.status === "scheduled" &&
+                                 (s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
+                                  <button
+                                    onClick={() => roundAction(r.id, "delete")}
+                                    disabled={busyRound === r.id}
+                                    title="ลบรอบนี้ออกจากระบบ"
+                                    className="p-1.5 border border-gray-300 text-gray-500 rounded-lg hover:bg-red-50 hover:text-red-600 hover:border-red-300 disabled:opacity-50"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
                                   </button>
                                 )}
                               </div>

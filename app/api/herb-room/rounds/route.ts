@@ -5,6 +5,7 @@ import pool from "../../dbconnection/db";
  * POST /api/herb-room/rounds
  * body: { round_id: number, action: "enter" | "finish" | "cancel" }
  *   หรือ { action: "add_rounds", session_id: number, rounds: [{planned_in, planned_out}] }
+ *   หรือ { round_id, action: "delete" } — ลบรอบที่ยังไม่เริ่ม (scheduled เท่านั้น)
  *
  * enter  : admin ยืนยันผู้ป่วยเข้ารับบริการ → status='in_service', actual_in_at=now(TH)
  * finish : admin ยืนยันสิ้นสุดบริการรอบนั้น → status='finished', actual_out_at=now(TH)
@@ -111,7 +112,7 @@ export async function POST(req: NextRequest) {
     if (!Number.isInteger(roundId) || roundId <= 0) {
       return NextResponse.json({ success: false, message: "round_id ไม่ถูกต้อง" }, { status: 400 });
     }
-    if (action !== "enter" && action !== "finish" && action !== "cancel") {
+    if (action !== "enter" && action !== "finish" && action !== "cancel" && action !== "delete") {
       return NextResponse.json({ success: false, message: "action ไม่ถูกต้อง" }, { status: 400 });
     }
 
@@ -137,6 +138,31 @@ export async function POST(req: NextRequest) {
       if (round.session_status === "cancelled") {
         await conn.rollback();
         return NextResponse.json({ success: false, message: "บริการนี้ถูกยกเลิกแล้ว" }, { status: 409 });
+      }
+
+      // ✅ ลบรอบ: เฉพาะรอบ scheduled (ยังไม่เข้าใช้บริการ) ของวันนี้ — ลบจริงออกจาก DB
+      if (action === "delete") {
+        if (String(round.service_date) < todayTH()) {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "ไม่สามารถลบรอบย้อนหลังได้" }, { status: 400 });
+        }
+        if (round.status !== "scheduled") {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "ลบได้เฉพาะรอบที่ยังไม่เริ่มให้บริการ" }, { status: 409 });
+        }
+        await conn.query(`DELETE FROM herb_room_rounds WHERE id=?`, [roundId]);
+        const [cntRows]: any = await conn.query(
+          `SELECT COUNT(*) AS c FROM herb_room_rounds WHERE session_id=?`,
+          [round.session_id]
+        );
+        const remain = Number(cntRows[0]?.c || 0);
+        if (remain === 0) {
+          await conn.query(`UPDATE herb_room_sessions SET status='cancelled' WHERE id=?`, [round.session_id]);
+        } else {
+          await conn.query(`UPDATE herb_room_sessions SET total_rounds=? WHERE id=?`, [remain, round.session_id]);
+        }
+        await conn.commit();
+        return NextResponse.json({ success: true });
       }
 
       if (action === "cancel") {

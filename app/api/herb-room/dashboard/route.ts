@@ -7,8 +7,8 @@ import pool from "../../dbconnection/db";
  *
  * คืนรายการเซสชันบริการห้องอบสมุนไพรของวันที่นั้น พร้อมรอบย่อยทั้งหมด
  * และ flag แจ้งเตือนที่คำนวณจากเวลาไทยปัจจุบัน:
- *   - alert='due_in'   : ถึงเวลาเข้าแล้ว (เฉพาะรอบ 2+ — รอบ 1 ไม่แจ้งเตือนเข้า)
- *   - alert='due_out'  : หมดเวลาออกแล้ว แต่ admin ยังไม่ยืนยันสิ้นสุด
+ *   - alert='due_in'   : ถึงเวลาเข้าแล้ว (ทุกรอบที่ยังไม่เสร็จ)
+ *   - alert='due_out'  : เลยเวลาออกแล้ว (ทั้ง in_service และ scheduled ที่ไม่ได้ยืนยันเข้า)
  *   (frontend จะกรองอีกชั้นให้แจ้งเตือนเฉพาะ admin ที่เป็นผู้บันทึกเซสชันนั้น)
  */
 
@@ -65,10 +65,16 @@ export async function GET(req: NextRequest) {
       const inMin = timeToMinutes(r.planned_in);
       const outMin = timeToMinutes(r.planned_out);
 
-      // due_out: หมดเวลาออกแล้ว / due_in: ถึงเวลาเข้า (เฉพาะรอบ 2+)
+      // due_out: เลยเวลาออกแล้ว (ทั้ง in_service และ scheduled ที่ไม่ได้กดเข้า)
+      // due_in : ถึงเวลาเข้าแล้ว (ทุกรอบที่ยังไม่เสร็จ/ยกเลิก)
       let alert: string | null = null;
-      if (r.status === "in_service" && nowMin >= outMin) alert = "due_out";
-      else if (r.status === "scheduled" && Number(r.round_no) > 1 && nowMin >= inMin) alert = "due_in";
+      if (r.status === "finished" || r.status === "cancelled") {
+        alert = null;
+      } else if (nowMin >= outMin) {
+        alert = "due_out";
+      } else if (nowMin >= inMin) {
+        alert = "due_in";
+      }
 
       list.push({
         id: r.id,

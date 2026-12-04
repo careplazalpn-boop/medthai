@@ -34,6 +34,7 @@ export default function HerbRoomReportPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const exportToExcel = async () => {
     setExporting(true);
@@ -50,6 +51,12 @@ export default function HerbRoomReportPage() {
         "เลขบัตรประชาชน": r.id_card_number || "-",
         "เพศ": sexLabel(r.sex),
         "จำนวนรอบ": r.rounds_count,
+        "รายละเอียดรอบ": (r.rounds || []).map((x: any) =>
+          `รอบ${x.round_no}: ${x.planned_in}-${x.planned_out}` +
+          (x.actual_in ? ` เข้า${x.actual_in}` : "") +
+          (x.actual_out ? ` ออก${x.actual_out}` : "") +
+          ` (${({ scheduled: "รอเข้า", in_service: "กำลังให้บริการ", finished: "เสร็จแล้ว", cancelled: "ยกเลิก" } as any)[x.status] || x.status})`
+        ).join(" | ") || "-",
         "สถานะ": ({ active: "กำลังให้บริการ", completed: "เสร็จสิ้น", cancelled: "ยกเลิก" } as any)[r.status] || r.status,
         "บันทึกโดย": r.created_by || "-",
       }));
@@ -160,7 +167,9 @@ export default function HerbRoomReportPage() {
                       <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-500">ไม่มีข้อมูลในช่วงที่เลือก</td></tr>
                     )}
                     {(data?.sessions || []).map((r: any, idx: number) => (
-                      <tr key={r.id} className="hover:bg-gray-50">
+                      <>
+                      <tr key={r.id} onClick={() => setExpandedId(expandedId === r.id ? null : r.id)}
+                        className={`hover:bg-gray-50 cursor-pointer ${expandedId === r.id ? "bg-emerald-50/60" : ""}`}>
                         <td className="px-4 py-3 text-center text-gray-500 font-semibold">{(page - 1) * limit + idx + 1}</td>
                         <td className="px-4 py-3 whitespace-nowrap">{formatThaiDate(r.service_date)}</td>
                         <td className="px-4 py-3 font-medium text-gray-800">{r.patient_name}</td>
@@ -177,6 +186,32 @@ export default function HerbRoomReportPage() {
                         </td>
                         <td className="px-4 py-3 text-xs text-gray-500">{r.created_by || "-"}</td>
                       </tr>
+                      {expandedId === r.id && (
+                        <tr className="bg-emerald-50/40">
+                          <td colSpan={8} className="px-6 py-3">
+                            <div className="text-xs font-bold text-emerald-800 mb-1.5">รายละเอียดรอบการให้บริการ</div>
+                            <div className="flex flex-wrap gap-2">
+                              {(r.rounds || []).length === 0 && <span className="text-xs text-gray-400">ไม่มีรอบ</span>}
+                              {(r.rounds || []).map((x: any) => (
+                                <div key={x.round_no} className="bg-white border border-emerald-200 rounded-lg px-3 py-1.5 text-xs">
+                                  <span className="font-bold text-gray-700">รอบ {x.round_no}</span>
+                                  <span className="text-gray-600 ml-1">{x.planned_in}–{x.planned_out}</span>
+                                  {x.actual_in && <span className="text-gray-500 ml-1">· เข้า {x.actual_in}</span>}
+                                  {x.actual_out && <span className="text-gray-500 ml-1">· ออก {x.actual_out}</span>}
+                                  <span className={`ml-1 px-1.5 py-0.5 rounded border font-semibold ${
+                                    x.status === "finished" ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : x.status === "in_service" ? "bg-orange-50 text-orange-700 border-orange-200"
+                                    : x.status === "cancelled" ? "bg-gray-100 text-gray-500 border-gray-300"
+                                    : "bg-blue-50 text-blue-700 border-blue-200"}`}>
+                                    {({ scheduled: "รอเข้า", in_service: "กำลังให้บริการ", finished: "เสร็จแล้ว", cancelled: "ยกเลิก" } as any)[x.status] || x.status}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                      </>
                     ))}
                   </tbody>
                 </table>

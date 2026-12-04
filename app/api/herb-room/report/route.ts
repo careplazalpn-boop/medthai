@@ -75,6 +75,35 @@ export async function GET(req: NextRequest) {
       else sexMap.unknown += Number(r.c);
     }
 
+    // ดึงรายละเอียดรอบของทุก session ในหน้านี้ (รวม export)
+    const pageSessions = listRows[0] || [];
+    const sids = pageSessions.map((r: any) => r.id);
+    const roundsBySession = new Map<number, any[]>();
+    if (sids.length > 0) {
+      const [roundRows]: any = await pool.query(
+        `SELECT session_id, round_no, planned_in, planned_out,
+                DATE_FORMAT(actual_in_at, '%H:%i') AS actual_in,
+                DATE_FORMAT(actual_out_at, '%H:%i') AS actual_out,
+                status
+         FROM herb_room_rounds
+         WHERE session_id IN (${sids.map(() => "?").join(",")})
+         ORDER BY session_id ASC, round_no ASC`,
+        sids
+      );
+      for (const r of roundRows || []) {
+        const list = roundsBySession.get(r.session_id) || [];
+        list.push({
+          round_no: r.round_no,
+          planned_in: String(r.planned_in).slice(0, 5),
+          planned_out: String(r.planned_out).slice(0, 5),
+          actual_in: r.actual_in || null,
+          actual_out: r.actual_out || null,
+          status: r.status,
+        });
+        roundsBySession.set(r.session_id, list);
+      }
+    }
+
     return NextResponse.json({
       success: true,
       from, to, page, limit,
@@ -85,7 +114,7 @@ export async function GET(req: NextRequest) {
         rounds: Number(sm.rounds || 0),
         sex: sexMap,
       },
-      sessions: listRows[0] || [],
+      sessions: pageSessions.map((r: any) => ({ ...r, rounds: roundsBySession.get(r.id) || [] })),
     });
   } catch (error: any) {
     console.error("herb-room report error:", { code: error?.code, message: error?.sqlMessage || error?.message });

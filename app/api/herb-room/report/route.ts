@@ -47,7 +47,14 @@ export async function GET(req: NextRequest) {
       ),
       pool.query(
         `SELECT s.id, DATE_FORMAT(s.service_date,'%Y-%m-%d') AS service_date,
-                s.hn, s.patient_name, s.id_card_number, s.phone,
+                s.hn, s.patient_name,
+                -- ✅ CID: ใช้ค่าที่บันทึกไว้ก่อน ถ้าว่าง (คนไข้ med_user) ให้ค้นจาก new_user ด้วยชื่อ
+                COALESCE(NULLIF(s.id_card_number,''),
+                  (SELECT nu.id_card_number FROM new_user nu
+                   WHERE CONVERT(nu.name USING utf8mb4) COLLATE utf8mb4_general_ci
+                         = CONVERT(s.patient_name USING utf8mb4) COLLATE utf8mb4_general_ci
+                   LIMIT 1)) AS id_card_number,
+                s.phone,
                 s.total_rounds, s.status, s.created_by,
                 COALESCE(u.sex,'') AS sex,
                 (SELECT COUNT(*) FROM herb_room_rounds r WHERE r.session_id=s.id) AS rounds_count

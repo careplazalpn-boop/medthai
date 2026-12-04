@@ -42,7 +42,9 @@ export default function HerbRoomReportPage() {
       const res = await fetch(`/api/herb-room/report?from=${from}&to=${to}&export=true`);
       const d = await res.json();
       if (!d?.success || !d.sessions?.length) { alert("ไม่มีข้อมูลให้ export"); return; }
-      const sexLabel = (sx: string) => [["1","ชาย","M","m","male"].includes(String(sx)) ? "ชาย" : ["2","หญิง","F","f","female"].includes(String(sx)) ? "หญิง" : "ไม่ระบุ"];
+      const sexLabel = (sx: string) =>
+        ["1","ชาย","M","m","male"].includes(String(sx)) ? "ชาย"
+        : ["2","หญิง","F","f","female"].includes(String(sx)) ? "หญิง" : "ไม่ระบุ";
       const rows = d.sessions.map((r: any, i: number) => ({
         "ลำดับ": i + 1,
         "วันที่": formatThaiDate(r.service_date),

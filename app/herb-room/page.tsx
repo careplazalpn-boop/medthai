@@ -661,7 +661,7 @@ export default function HerbRoomPage() {
                         </div>
                       )}
 
-                      <div className="border-t border-gray-100 divide-y">
+                      <div className="border-t border-emerald-100 divide-y divide-emerald-100 bg-emerald-50/50">
                         {s.rounds.map(r => {
                           const rb = roundStatusBadge(r);
                           const hasAlert = !!r.alert;

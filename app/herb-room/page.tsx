@@ -543,7 +543,8 @@ export default function HerbRoomPage() {
             ) : (
               <div className="space-y-4">
                 {pagedSessions.map((s, sIdx) => {
-                  const rowNo = (safeDashPage - 1) * dashLimit + sIdx + 1;
+                  // เลขลำดับเรียงจากมากไปน้อย — รายการใหม่สุดได้เลขสูงสุด คงที่ไม่ขยับ
+                  const rowNo = sortedSessions.length - ((safeDashPage - 1) * dashLimit + sIdx);
                   const sb = sessionStatusBadge(s.status);
                   const roundsExpanded = !!expandedSessions[s.id];
                   const COLLAPSED_COUNT = 3;

@@ -23,12 +23,21 @@ export async function GET(req: Request) {
     try {
       // --- 1. อัปเดตสถานะ Auto-Update ในฐานข้อมูลก่อน (Single Query) ---
       // ตรวจสอบ booking ที่ 'อยู่ในคิว' หรือ 'รอดำเนินการ' และเวลาสิ้นสุดผ่านไปแล้ว ให้เปลี่ยนเป็น 'สำเร็จ'
-      await conn.query(`
-        UPDATE bookings
-        SET status = 'สำเร็จ'
-        WHERE status IN ('อยู่ในคิว', 'รอดำเนินการ')
-        AND CONCAT(date, ' ', TRIM(SUBSTRING_INDEX(time_slot, '-', -1))) <= NOW()
-      `);
+      // ถ้า DB เป็น read-only replica (Server สำรอง) จะข้ามไปดึงข้อมูลต่อแทนที่จะ error ทั้ง request
+      try {
+        await conn.query(`
+          UPDATE bookings
+          SET status = 'สำเร็จ'
+          WHERE status IN ('อยู่ในคิว', 'รอดำเนินการ')
+          AND CONCAT(date, ' ', TRIM(SUBSTRING_INDEX(time_slot, '-', -1))) <= NOW()
+        `);
+      } catch (updateError: any) {
+        if (updateError?.code === 'ER_OPTION_PREVENTS_STATEMENT' || updateError?.code === 'ER_OPTION_PREVENTS_WRITE') {
+          console.warn("summary-history: DB is read-only, skip auto status update");
+        } else {
+          throw updateError;
+        }
+      }
 
       // --- 2. ฟังก์ชัน confirm booking (ถ้ามี confirmId) ---
       let updatedStatus: string | null = null;

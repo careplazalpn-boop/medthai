@@ -27,7 +27,7 @@ export default function HerbRoomReportPage() {
   const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const [to, setTo] = useState(today);
   const [page, setPage] = useState(1);
-  const [limit] = useState(20);
+  const [limit, setLimit] = useState(20);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -81,6 +81,12 @@ export default function HerbRoomReportPage() {
               className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
           </label>
           <button onClick={fetchReport} className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700">แสดงรายงาน</button>
+          <label className="text-sm text-gray-600 flex items-center gap-1 ml-auto">แสดง
+            <select value={limit} onChange={e => { setLimit(Number(e.target.value)); setPage(1); }}
+              className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white">
+              {[10, 20, 50, 100].map(n => <option key={n} value={n}>{n} รายการ</option>)}
+            </select>
+          </label>
         </div>
 
         {/* summary cards */}

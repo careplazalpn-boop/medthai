@@ -73,6 +73,16 @@ function formatThaiDate(iso: string) {
   return `${p(d)}/${p(m)}/${y + 543}`; // DD/MM/YYYY (พ.ศ.)
 }
 
+// รูปแบบยาวภาษาไทย เช่น "ศุกร์ที่ 5 ธันวาคม 2569"
+function formatThaiDateLong(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Intl.DateTimeFormat("th-TH", {
+    weekday: "long", day: "numeric", month: "long", year: "numeric",
+    timeZone: "Asia/Bangkok",
+  }).format(new Date(y, m - 1, d, 12, 0, 0));
+}
+
 function sessionStatusBadge(s: Session["status"]) {
   switch (s) {
     case "completed": return { text: "เสร็จสิ้น", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
@@ -498,17 +508,20 @@ export default function HerbRoomPage() {
         {/* ================= DASHBOARD ================= */}
         {tab === "dashboard" && (
           <div>
-            {/* date nav */}
-            <div className="flex items-center justify-between mb-4">
-              <button onClick={() => shiftDate(-1)} className="p-2 bg-white rounded-lg shadow hover:bg-gray-100">
-                <ChevronLeft className="w-5 h-5" />
+            {/* date nav — แถบวันที่รูปแบบไทย โดดเด่น */}
+            <div className="flex items-center justify-between mb-4 gap-2">
+              <button onClick={() => shiftDate(-1)} className="p-2.5 bg-white rounded-xl shadow border border-gray-200 hover:bg-emerald-50 hover:border-emerald-300 transition shrink-0">
+                <ChevronLeft className="w-5 h-5 text-emerald-700" />
               </button>
-              <div className="text-center">
-                <div className="font-bold text-gray-800">{formatThaiDate(serviceDate)}</div>
-                {serviceDate === todayTH() && <div className="text-xs text-emerald-600 font-semibold">วันนี้</div>}
+              <div className="flex-1 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 rounded-2xl shadow-lg shadow-emerald-500/25 px-4 py-3 text-center">
+                <div className="text-white/80 text-[11px] font-semibold uppercase tracking-widest">วันที่ให้บริการ</div>
+                <div className="text-white font-extrabold text-base sm:text-xl leading-tight">{formatThaiDateLong(serviceDate)}</div>
+                {serviceDate === todayTH() && (
+                  <span className="inline-block mt-1 px-3 py-0.5 bg-white/20 text-white text-[11px] font-bold rounded-full border border-white/30">วันนี้</span>
+                )}
               </div>
-              <button onClick={() => shiftDate(1)} className="p-2 bg-white rounded-lg shadow hover:bg-gray-100">
-                <ChevronRight className="w-5 h-5" />
+              <button onClick={() => shiftDate(1)} className="p-2.5 bg-white rounded-xl shadow border border-gray-200 hover:bg-emerald-50 hover:border-emerald-300 transition shrink-0">
+                <ChevronRight className="w-5 h-5 text-emerald-700" />
               </button>
             </div>
 

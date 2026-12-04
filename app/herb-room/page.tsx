@@ -16,6 +16,7 @@ import {
   X,
   BellRing,
   Trash2,
+  BarChart3,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -411,12 +412,20 @@ export default function HerbRoomPage() {
             <Leaf className="w-6 h-6 text-emerald-600" />
             <h1 className="text-xl sm:text-2xl font-bold text-gray-800">บริการห้องอบสมุนไพร</h1>
           </div>
-          {alertCount > 0 && (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-full text-sm font-semibold animate-pulse">
-              <BellRing className="w-4 h-4" />
-              {alertCount} รายการต้องดำเนินการ
-            </div>
-          )}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => router.push("/herb-room/report")}
+              className="px-3 py-1.5 bg-white border border-emerald-300 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-50 flex items-center gap-1"
+            >
+              <BarChart3 className="w-4 h-4" /> รายงาน
+            </button>
+            {alertCount > 0 && (
+              <div className="flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-full text-sm font-semibold animate-pulse">
+                <BellRing className="w-4 h-4" />
+                {alertCount} รายการต้องดำเนินการ
+              </div>
+            )}
+          </div>
         </div>
 
         {/* tabs */}

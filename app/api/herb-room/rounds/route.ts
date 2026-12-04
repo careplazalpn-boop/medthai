@@ -146,9 +146,10 @@ export async function POST(req: NextRequest) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "ไม่สามารถลบรอบย้อนหลังได้" }, { status: 400 });
         }
-        if (round.status !== "scheduled") {
+        // ลบได้เฉพาะรอบที่จบแล้วหรือยังไม่เริ่ม — in_service ต้องจบ/ยกเลิกก่อน
+        if (round.status === "in_service" || round.status === "cancelled") {
           await conn.rollback();
-          return NextResponse.json({ success: false, message: "ลบได้เฉพาะรอบที่ยังไม่เริ่มให้บริการ" }, { status: 409 });
+          return NextResponse.json({ success: false, message: "ลบได้เฉพาะรอบที่เสร็จแล้วหรือยังไม่เริ่มให้บริการ" }, { status: 409 });
         }
         await conn.query(`DELETE FROM herb_room_rounds WHERE id=?`, [roundId]);
         const [cntRows]: any = await conn.query(
@@ -160,6 +161,16 @@ export async function POST(req: NextRequest) {
           await conn.query(`UPDATE herb_room_sessions SET status='cancelled' WHERE id=?`, [round.session_id]);
         } else {
           await conn.query(`UPDATE herb_room_sessions SET total_rounds=? WHERE id=?`, [remain, round.session_id]);
+          // ถ้าเหลือแต่ cancelled → completed; ถ้ายังมี scheduled/in_service → กลับเป็น active
+          const [stRows]: any = await conn.query(
+            `SELECT COUNT(*) AS open_cnt FROM herb_room_rounds
+             WHERE session_id=? AND status IN ('scheduled','in_service')`,
+            [round.session_id]
+          );
+          const openCnt = Number(stRows[0]?.open_cnt || 0);
+          if (openCnt === 0) {
+            await conn.query(`UPDATE herb_room_sessions SET status='completed' WHERE id=? AND status='cancelled'`, [round.session_id]);
+          }
         }
         await conn.commit();
         return NextResponse.json({ success: true });

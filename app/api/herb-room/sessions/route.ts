@@ -28,6 +28,27 @@ export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
 
+    // ---- action: ลบข้อมูลการรับบริการ (เฉพาะรายการที่ถูกยกเลิกแล้ว) ----
+    // rounds จะถูกลบตาม FK ON DELETE CASCADE
+    if (String(body?.action || "") === "delete") {
+      const sessionId = Number(body?.session_id);
+      if (!Number.isInteger(sessionId) || sessionId <= 0) {
+        return NextResponse.json({ success: false, message: "session_id ไม่ถูกต้อง" }, { status: 400 });
+      }
+      const [sRows]: any = await pool.query(
+        `SELECT id, status FROM herb_room_sessions WHERE id = ?`,
+        [sessionId]
+      );
+      if (!sRows.length) {
+        return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
+      }
+      if (sRows[0].status !== "cancelled") {
+        return NextResponse.json({ success: false, message: "ลบได้เฉพาะรายการที่ถูกยกเลิกแล้วเท่านั้น" }, { status: 409 });
+      }
+      await pool.query(`DELETE FROM herb_room_sessions WHERE id = ?`, [sessionId]);
+      return NextResponse.json({ success: true });
+    }
+
     // ---- action: ยกเลิกการให้บริการประจำวัน ----
     // ยกเลิก session + ยกเลิกทุกรอบที่ยังไม่จบรอบ (scheduled/in_service → cancelled)
     // รอบที่ finished แล้วคงไว้เป็นประวัติ

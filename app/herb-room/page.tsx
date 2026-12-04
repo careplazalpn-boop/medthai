@@ -321,6 +321,26 @@ export default function HerbRoomPage() {
     }
   };
 
+  // ลบข้อมูลการรับบริการที่ถูกยกเลิกแล้วออกจากระบบถาวร
+  const deleteSession = async (sessionId: number, patientName: string) => {
+    if (!confirm(`ยืนยันลบข้อมูลการรับบริการของ "${patientName}" ออกจากระบบถาวร?`)) return;
+    setBusySession(sessionId);
+    try {
+      const res = await fetch("/api/herb-room/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", session_id: sessionId }),
+      });
+      const data = await res.json();
+      if (!data?.success) alert(data?.message || "ลบไม่สำเร็จ");
+      fetchDashboard(serviceDate);
+    } catch {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setBusySession(null);
+    }
+  };
+
   const shiftDate = (days: number) => {
     const d = new Date(serviceDate + "T00:00:00");
     d.setDate(d.getDate() + days);
@@ -603,6 +623,17 @@ export default function HerbRoomPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
+                          {s.status === "cancelled" && (
+                            <button
+                              onClick={() => deleteSession(s.id, s.patient_name)}
+                              disabled={busySession === s.id}
+                              title="ลบข้อมูลการรับบริการนี้ออกจากระบบ"
+                              className="px-3 py-1.5 border border-gray-300 text-gray-500 rounded-lg text-xs font-semibold hover:bg-red-50 hover:text-red-600 hover:border-red-300 disabled:opacity-50 flex items-center gap-1"
+                            >
+                              {busySession === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                              ลบข้อมูล
+                            </button>
+                          )}
                           {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                             <>
                               <button
@@ -699,7 +730,7 @@ export default function HerbRoomPage() {
                                     ยกเลิกรอบ
                                   </button>
                                 )}
-                                {r.status === "scheduled" &&
+                                {(r.status === "scheduled" || r.status === "finished") &&
                                  (s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                                   <button
                                     onClick={() => roundAction(r.id, "delete")}

@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
                 total_rounds, status, created_by, created_at
          FROM herb_room_sessions
          WHERE service_date = ?
-         ORDER BY created_at ASC`,
+         ORDER BY created_at DESC`,
         [serviceDate]
       ),
       pool.query(

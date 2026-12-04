@@ -19,9 +19,12 @@ export async function GET(req: NextRequest) {
   const from = DATE_RE.test(sp.get("from") || "") ? sp.get("from")! : monthStart;
   const to = DATE_RE.test(sp.get("to") || "") ? sp.get("to")! : today;
   const page = Math.max(1, parseInt(sp.get("page") || "1", 10) || 1);
-  const limit = [10, 20, 50, 100].includes(parseInt(sp.get("limit") || "20", 10))
-    ? parseInt(sp.get("limit") || "20", 10) : 20;
-  const offset = (page - 1) * limit;
+  const isExport = sp.get("export") === "true";
+  const limit = isExport
+    ? 10000
+    : [10, 20, 50, 100].includes(parseInt(sp.get("limit") || "20", 10))
+      ? parseInt(sp.get("limit") || "20", 10) : 20;
+  const offset = isExport ? 0 : (page - 1) * limit;
 
   try {
     // summary: จำนวนเซสชัน / รอบ / เพศ ในช่วง

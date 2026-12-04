@@ -129,6 +129,8 @@ export default function HerbRoomPage() {
   const [addRoundFor, setAddRoundFor] = useState<number | null>(null);
   const [busySession, setBusySession] = useState<number | null>(null);
   const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
+  const [dashPage, setDashPage] = useState(1);
+  const [dashLimit, setDashLimit] = useState(10);
 
   // ---------- data ----------
   const fetchDashboard = useCallback(async (date: string) => {
@@ -316,6 +318,7 @@ export default function HerbRoomPage() {
     const d = new Date(serviceDate + "T00:00:00");
     d.setDate(d.getDate() + days);
     setServiceDate(toISODate(d));
+    setDashPage(1);
   };
 
   // นับ alert ทั้งหมด (admin ทุกคนได้ยินแจ้งเตือน ไม่จำกัดเฉพาะผู้บันทึก)
@@ -325,6 +328,15 @@ export default function HerbRoomPage() {
   );
 
   // ---------- เสียงแจ้งเตือน: ย้ายไป HerbRoomAlerter (global, ดังขึ้น 30%, ดังทุกหน้า) ----------
+  // dashboard: เรียงใหม่→เก่า + pagination ฝั่ง client
+  const sortedSessions = useMemo(
+    () => [...sessions].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))),
+    [sessions]
+  );
+  const dashTotalPages = Math.max(1, Math.ceil(sortedSessions.length / dashLimit));
+  const safeDashPage = Math.min(dashPage, dashTotalPages);
+  const pagedSessions = sortedSessions.slice((safeDashPage - 1) * dashLimit, safeDashPage * dashLimit);
+
   // ---------- guards ----------
   if (!isAdmin) {
     return (
@@ -530,7 +542,8 @@ export default function HerbRoomPage() {
               </div>
             ) : (
               <div className="space-y-4">
-                {sessions.map(s => {
+                {pagedSessions.map((s, sIdx) => {
+                  const rowNo = (safeDashPage - 1) * dashLimit + sIdx + 1;
                   const sb = sessionStatusBadge(s.status);
                   const roundsExpanded = !!expandedSessions[s.id];
                   const COLLAPSED_COUNT = 3;
@@ -540,7 +553,9 @@ export default function HerbRoomPage() {
                       s.status === "active" ? "border-l-blue-500" : s.status === "completed" ? "border-l-emerald-500" : "border-l-gray-400"
                     }`}>
                       <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                        <div>
+                        <div className="flex items-center gap-2">
+                          <span className="w-7 h-7 flex items-center justify-center bg-emerald-100 text-emerald-700 font-extrabold rounded-full text-xs shrink-0">{rowNo}</span>
+                          <div>
                           <div className="font-bold text-gray-800 flex items-center gap-2">
                             <UserCheck className="w-4 h-4 text-emerald-600" />
                             {s.patient_name}
@@ -548,6 +563,7 @@ export default function HerbRoomPage() {
                           <div className="text-xs text-gray-500 mt-0.5">
                             HN: {s.hn || "-"} {s.id_card_number ? `· บัตร: ${s.id_card_number}` : ""} {s.phone ? `· ${s.phone}` : ""}
                             {" · "}{s.total_rounds} รอบ{ s.created_by ? ` · โดย ${s.created_by}` : ""}
+                          </div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
@@ -687,6 +703,22 @@ export default function HerbRoomPage() {
                     </div>
                   );
                 })}
+              </div>
+            )}
+            {/* pagination รายการบริการ */}
+            {sortedSessions.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-3 mt-4">
+                <label className="text-xs text-gray-500 flex items-center gap-1">แสดง
+                  <select value={dashLimit} onChange={e => { setDashLimit(Number(e.target.value)); setDashPage(1); }}
+                    className="border border-gray-300 rounded-lg px-2 py-1 text-sm bg-white">
+                    {[10, 20, 50].map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </label>
+                <button onClick={() => setDashPage(p => Math.max(1, p - 1))} disabled={safeDashPage <= 1}
+                  className="px-3 py-1.5 bg-white border rounded-lg text-sm disabled:opacity-40">‹ ก่อนหน้า</button>
+                <span className="text-sm text-gray-600">หน้า {safeDashPage} / {dashTotalPages} ({sortedSessions.length} รายการ)</span>
+                <button onClick={() => setDashPage(p => Math.min(dashTotalPages, p + 1))} disabled={safeDashPage >= dashTotalPages}
+                  className="px-3 py-1.5 bg-white border rounded-lg text-sm disabled:opacity-40">ถัดไป ›</button>
               </div>
             )}
             <p className="text-xs text-gray-400 text-center mt-4">อัปเดตอัตโนมัติทุก 30 วินาที</p>

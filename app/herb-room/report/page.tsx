@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Leaf, ChevronLeft, ChevronRight, Loader2, Users, Clock, BarChart3 } from "lucide-react";
+import { Leaf, ChevronLeft, ChevronRight, Loader2, Download } from "lucide-react";
+import * as XLSX from "xlsx";
+import { saveAs } from "file-saver";
 import { useAuth } from "@/context/AuthContext";
 
 function todayTH() {
@@ -31,6 +33,35 @@ export default function HerbRoomReportPage() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
+
+  const exportToExcel = async () => {
+    setExporting(true);
+    try {
+      const res = await fetch(`/api/herb-room/report?from=${from}&to=${to}&export=true`);
+      const d = await res.json();
+      if (!d?.success || !d.sessions?.length) { alert("ไม่มีข้อมูลให้ export"); return; }
+      const sexLabel = (sx: string) => [["1","ชาย","M","m","male"].includes(String(sx)) ? "ชาย" : ["2","หญิง","F","f","female"].includes(String(sx)) ? "หญิง" : "ไม่ระบุ"];
+      const rows = d.sessions.map((r: any, i: number) => ({
+        "ลำดับ": i + 1,
+        "วันที่": formatThaiDate(r.service_date),
+        "ผู้รับบริการ": r.patient_name,
+        "HN": r.hn || "-",
+        "เลขบัตรประชาชน": r.id_card_number || "-",
+        "เพศ": sexLabel(r.sex),
+        "จำนวนรอบ": r.rounds_count,
+        "สถานะ": ({ active: "กำลังให้บริการ", completed: "เสร็จสิ้น", cancelled: "ยกเลิก" } as any)[r.status] || r.status,
+        "บันทึกโดย": r.created_by || "-",
+      }));
+      const ws = XLSX.utils.json_to_sheet(rows);
+      ws["!cols"] = Object.keys(rows[0]).map(k => ({ wch: k === "ผู้รับบริการ" ? 25 : k === "เลขบัตรประชาชน" ? 18 : 12 }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "HerbRoom");
+      const buf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+      saveAs(new Blob([buf], { type: "application/octet-stream" }), `herb-room-report-${from}_${to}.xlsx`);
+    } catch { alert("เกิดข้อผิดพลาดในการ export"); }
+    finally { setExporting(false); }
+  };
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -81,6 +112,10 @@ export default function HerbRoomReportPage() {
               className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
           </label>
           <button onClick={fetchReport} className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700">แสดงรายงาน</button>
+          <button onClick={exportToExcel} disabled={exporting}
+            className="px-4 py-1.5 bg-white border border-emerald-500 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-50 flex items-center gap-1 disabled:opacity-50">
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Excel
+          </button>
           <label className="text-sm text-gray-600 flex items-center gap-1 ml-auto">แสดง
             <select value={limit} onChange={e => { setLimit(Number(e.target.value)); setPage(1); }}
               className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white">
@@ -110,6 +145,7 @@ export default function HerbRoomReportPage() {
                 <table className="w-full text-sm">
                   <thead className="bg-gray-50 text-gray-600 text-xs">
                     <tr>
+                      <th className="px-4 py-3 text-center">#</th>
                       <th className="px-4 py-3 text-left">วันที่</th>
                       <th className="px-4 py-3 text-left">ผู้รับบริการ</th>
                       <th className="px-4 py-3 text-left">HN / บัตร</th>
@@ -121,10 +157,11 @@ export default function HerbRoomReportPage() {
                   </thead>
                   <tbody className="divide-y">
                     {(data?.sessions || []).length === 0 && (
-                      <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-500">ไม่มีข้อมูลในช่วงที่เลือก</td></tr>
+                      <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-500">ไม่มีข้อมูลในช่วงที่เลือก</td></tr>
                     )}
-                    {(data?.sessions || []).map((r: any) => (
+                    {(data?.sessions || []).map((r: any, idx: number) => (
                       <tr key={r.id} className="hover:bg-gray-50">
+                        <td className="px-4 py-3 text-center text-gray-500 font-semibold">{(page - 1) * limit + idx + 1}</td>
                         <td className="px-4 py-3 whitespace-nowrap">{formatThaiDate(r.service_date)}</td>
                         <td className="px-4 py-3 font-medium text-gray-800">{r.patient_name}</td>
                         <td className="px-4 py-3 text-xs text-gray-500">HN: {r.hn || "-"}{r.id_card_number ? ` · บัตร: ${r.id_card_number}` : ""}</td>

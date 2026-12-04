@@ -69,6 +69,8 @@ export default function HerbRoomAlerter() {
     if (!isAdmin || !user?.name) return;
     const check = async () => {
       try {
+        // auto-enter รอบที่เลยเวลาเข้าเกิน 2 นาทีก่อนดึง dashboard
+        await fetch("/api/herb-room/auto-enter", { method: "POST" }).catch(() => {});
         const res = await fetch(`/api/herb-room/dashboard?date=${todayTH()}`);
         const d = await res.json();
         if (!d?.success) return;

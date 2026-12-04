@@ -12,6 +12,8 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Plus,
   X,
   BellRing,
@@ -135,6 +137,7 @@ export default function HerbRoomPage() {
   const [addIn, setAddIn] = useState("");
   const [addOut, setAddOut] = useState("");
   const [busySession, setBusySession] = useState<number | null>(null);
+  const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
 
   // ---------- data ----------
   const fetchDashboard = useCallback(async (date: string) => {
@@ -588,6 +591,9 @@ export default function HerbRoomPage() {
               <div className="space-y-4">
                 {sessions.map(s => {
                   const sb = sessionStatusBadge(s.status);
+                  const roundsExpanded = !!expandedSessions[s.id];
+                  const COLLAPSED_COUNT = 3;
+                  const visibleRounds = roundsExpanded ? s.rounds : s.rounds.slice(0, COLLAPSED_COUNT);
                   return (
                     <div key={s.id} className={`bg-white rounded-xl shadow overflow-hidden border-l-4 ${
                       s.status === "active" ? "border-l-blue-500" : s.status === "completed" ? "border-l-emerald-500" : "border-l-gray-400"
@@ -662,7 +668,7 @@ export default function HerbRoomPage() {
                       )}
 
                       <div className="border-t border-emerald-100 divide-y divide-emerald-100 bg-emerald-50/50">
-                        {s.rounds.map(r => {
+                        {visibleRounds.map(r => {
                           const rb = roundStatusBadge(r);
                           const hasAlert = !!r.alert;
                           return (
@@ -727,6 +733,20 @@ export default function HerbRoomPage() {
                           );
                         })}
                       </div>
+
+                      {/* ปุ่มย่อ/ขยายรอบเมื่อมีมากกว่า 3 รอบ */}
+                      {s.rounds.length > COLLAPSED_COUNT && (
+                        <button
+                          onClick={() => setExpandedSessions(prev => ({ ...prev, [s.id]: !roundsExpanded }))}
+                          className="w-full py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 border-t border-emerald-100 flex items-center justify-center gap-1"
+                        >
+                          {roundsExpanded ? (
+                            <>ย่อรายการ <ChevronUp className="w-3.5 h-3.5" /></>
+                          ) : (
+                            <>แสดงทั้งหมด {s.rounds.length} รอบ <ChevronDown className="w-3.5 h-3.5" /></>
+                          )}
+                        </button>
+                      )}
                     </div>
                   );
                 })}

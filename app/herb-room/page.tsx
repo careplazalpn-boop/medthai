@@ -56,11 +56,6 @@ interface Session {
   rounds: Round[];
 }
 
-interface RoundInput {
-  planned_in: string;
-  planned_out: string;
-}
-
 // ---------------- helpers ----------------
 function toISODate(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -94,7 +89,7 @@ function roundStatusBadge(r: Round) {
   return { text: "รอเข้า", cls: "bg-gray-100 text-gray-600 border-gray-300" };
 }
 
-// normalize "9:00"/"9.00"/"22.30" → "09:00" (HH:MM 24h)
+// normalize "9:00"/"9.00"/"22.30" → "09:00" (HH:MM 24h) — ใช้กับ time input ของรอบ
 function normTimeInput(v: string): string | null {
   const m = v.trim().match(/^(\d{1,2})[:.](\d{2})$/);
   if (!m) return null;
@@ -126,16 +121,12 @@ export default function HerbRoomPage() {
   const [searched, setSearched] = useState(false);
   const [patient, setPatient] = useState<PatientResult | null>(null);
   const [serviceDateInput, setServiceDateInput] = useState(todayTH());
-  const [totalRounds, setTotalRounds] = useState(1);
-  const [rounds, setRounds] = useState<RoundInput[]>([{ planned_in: "", planned_out: "" }]);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [formOk, setFormOk] = useState("");
 
   // add-rounds / cancel UI state
   const [addRoundFor, setAddRoundFor] = useState<number | null>(null);
-  const [addIn, setAddIn] = useState("");
-  const [addOut, setAddOut] = useState("");
   const [busySession, setBusySession] = useState<number | null>(null);
   const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
 
@@ -192,31 +183,10 @@ export default function HerbRoomPage() {
     setSearched(false);
   };
 
-  const setRoundCount = (n: number) => {
-    const count = Math.max(1, Math.min(10, n));
-    setTotalRounds(count);
-    setRounds(prev => {
-      const next = [...prev];
-      while (next.length < count) next.push({ planned_in: "", planned_out: "" });
-      return next.slice(0, count);
-    });
-  };
-
-  const setRoundField = (idx: number, field: keyof RoundInput, value: string) => {
-    setRounds(prev => prev.map((r, i) => (i === idx ? { ...r, [field]: value } : r)));
-  };
-
   const saveSession = async () => {
     setFormError("");
     setFormOk("");
     if (!patient) { setFormError("กรุณาเลือกผู้รับบริการก่อน"); return; }
-    for (let i = 0; i < rounds.length; i++) {
-      const r = rounds[i];
-      const pin = normTimeInput(r.planned_in), pout = normTimeInput(r.planned_out);
-      if (!pin || !pout) { setFormError(`รอบที่ ${i + 1}: กรุณาระบุเวลาในรูปแบบ HH:MM (เช่น 09:30 หรือ 22.30)`); return; }
-      rounds[i] = { planned_in: pin, planned_out: pout };
-      if (pin >= pout) { setFormError(`รอบที่ ${i + 1}: เวลาเข้าต้องน้อยกว่าเวลาออก`); return; }
-    }
     // ✅ ห้ามบันทึกย้อนหลัง
     if (serviceDateInput < todayTH()) {
       setFormError("ไม่สามารถบันทึกบริการย้อนหลังได้");
@@ -233,8 +203,6 @@ export default function HerbRoomPage() {
           id_card_number: patient.id_card_number,
           phone: patient.phone,
           service_date: serviceDateInput,
-          total_rounds: 1,
-          rounds: rounds.slice(0, 1),
           created_by: user?.name || "admin",
         }),
       });
@@ -243,8 +211,6 @@ export default function HerbRoomPage() {
         setFormOk("บันทึกบริการเรียบร้อยแล้ว");
         setPatient(null);
         setServiceDateInput(todayTH());
-        setTotalRounds(1);
-        setRounds([{ planned_in: "", planned_out: "" }]);
         setTab("dashboard");
         setServiceDate(serviceDateInput);
         window.dispatchEvent(new Event("herb-room-data-changed"));
@@ -280,22 +246,18 @@ export default function HerbRoomPage() {
     }
   };
 
-  // เพิ่มรอบให้เซสชันเดิม (รอบถัดไป เลขรอบต่อจากเดิม)
-  const addRound = async (sessionId: number) => {
-    const pin = normTimeInput(addIn), pout = normTimeInput(addOut);
-    if (!pin || !pout) { alert("กรุณาระบุเวลาเข้า-ออกในรูปแบบ HH:MM"); return; }
-    if (pin >= pout) { alert("เวลาเข้าต้องน้อยกว่าเวลาออก"); return; }
+  // เพิ่มรอบให้เซสชันเดิม — เวลาเริ่ม = ตอนนี้, เลือกอบ 10 หรือ 15 นาที
+  const addRound = async (sessionId: number, duration: 10 | 15) => {
     setBusySession(sessionId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "add_rounds", session_id: sessionId, rounds: [{ planned_in: pin, planned_out: pout }] }),
+        body: JSON.stringify({ action: "add_rounds", session_id: sessionId, duration }),
       });
       const data = await res.json();
       if (data?.success) {
         setAddRoundFor(null);
-        setAddIn(""); setAddOut("");
         window.dispatchEvent(new Event("herb-room-data-changed"));
         fetchDashboard(serviceDate);
       } else {
@@ -486,44 +448,23 @@ export default function HerbRoomPage() {
               )}
             </div>
 
-            {/* step 2: rounds */}
+            {/* step 2: วันที่ให้บริการ — บันทึกแค่ผู้รับบริการ รอบเพิ่มทีหลัง */}
             <div>
               <h2 className="font-semibold text-gray-800 mb-2 flex items-center gap-1">
-                <Clock className="w-4 h-4" /> 2. วันที่ให้บริการและจำนวนรอบ
+                <Clock className="w-4 h-4" /> 2. วันที่ให้บริการ
               </h2>
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-gray-600">จำนวนรอบ:</span>
-                <span className="w-20 border border-gray-200 bg-gray-50 rounded-lg px-2 py-1.5 text-sm text-center font-semibold text-gray-500">1 รอบ</span>
-                <span className="text-xs text-gray-400">(ล็อก — เพิ่มรอบได้ภายหลัง)</span>
-              </div>
-              <div className="space-y-2">
-                {rounds.map((r, i) => (
-                  <div key={i} className="flex items-center gap-2 bg-gray-50 rounded-lg px-3 py-2">
-                    <span className="w-16 text-sm font-semibold text-gray-600">รอบ {i + 1}</span>
-                    <label className="text-xs text-gray-500">เข้า
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={5}
-                        placeholder="HH:MM"
-                        value={r.planned_in}
-                        onChange={e => setRoundField(i, "planned_in", e.target.value)}
-                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm w-[4.5rem] text-center"
-                      />
-                    </label>
-                    <label className="text-xs text-gray-500">ออก
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={5}
-                        placeholder="HH:MM"
-                        value={r.planned_out}
-                        onChange={e => setRoundField(i, "planned_out", e.target.value)}
-                        className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm w-[4.5rem] text-center"
-                      />
-                    </label>
-                  </div>
-                ))}
+              <div className="flex items-center gap-3 flex-wrap">
+                <label className="text-sm text-gray-600 flex items-center gap-1">
+                  วันที่:
+                  <input
+                    type="date"
+                    value={serviceDateInput}
+                    min={todayTH()}
+                    onChange={e => setServiceDateInput(e.target.value)}
+                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                  />
+                </label>
+                <span className="text-xs text-gray-400">รอบการอบสมุนไพรเพิ่มได้ภายหลังที่หน้าสถานะประจำวัน</span>
               </div>
             </div>
 
@@ -624,7 +565,7 @@ export default function HerbRoomPage() {
                           {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                             <>
                               <button
-                                onClick={() => { setAddRoundFor(addRoundFor === s.id ? null : s.id); setAddIn(""); setAddOut(""); }}
+                                onClick={() => setAddRoundFor(addRoundFor === s.id ? null : s.id)}
                                 className="px-3 py-1.5 border border-emerald-600 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 flex items-center gap-1"
                               >
                                 <Plus className="w-3.5 h-3.5" /> เพิ่มรอบ
@@ -642,32 +583,28 @@ export default function HerbRoomPage() {
                         </div>
                       </div>
 
-                      {/* inline form เพิ่มรอบ */}
+                      {/* inline form เพิ่มรอบ — เลือกเวลาอบ 10/15 นาที (เวลาเริ่ม = ตอนนี้) */}
                       {addRoundFor === s.id && (
                         <div className="px-4 py-3 bg-emerald-50 border-y border-emerald-100 flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-emerald-800">เพิ่มรอบใหม่:</span>
-                          <label className="text-xs text-gray-600">เข้า
-                            <input type="text" inputMode="numeric" maxLength={5} placeholder="HH:MM" value={addIn}
-                              onChange={e => setAddIn(e.target.value)}
-                              className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm w-[4.5rem] text-center bg-white" />
-                          </label>
-                          <label className="text-xs text-gray-600">ออก
-                            <input type="text" inputMode="numeric" maxLength={5} placeholder="HH:MM" value={addOut}
-                              onChange={e => setAddOut(e.target.value)}
-                              className="ml-1 border border-gray-300 rounded px-2 py-1 text-sm w-[4.5rem] text-center bg-white" />
-                          </label>
-                          <button
-                            onClick={() => addRound(s.id)}
-                            disabled={busySession === s.id}
-                            className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
-                          >
-                            {busySession === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin inline" /> : "บันทึก"}
-                          </button>
+                          <span className="text-sm font-semibold text-emerald-800">เพิ่มรอบใหม่ (เริ่มตอนนี้):</span>
+                          {([10, 15] as const).map(d => (
+                            <button
+                              key={d}
+                              onClick={() => addRound(s.id, d)}
+                              disabled={busySession === s.id}
+                              className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              {busySession === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin inline" /> : `อบ ${d} นาที`}
+                            </button>
+                          ))}
                           <button onClick={() => setAddRoundFor(null)} className="px-3 py-1.5 text-gray-500 text-xs hover:text-gray-700">ปิด</button>
                         </div>
                       )}
 
                       <div className="border-t border-emerald-100 divide-y divide-emerald-100 bg-emerald-50/50">
+                        {s.rounds.length === 0 && (
+                          <div className="px-4 py-4 text-sm text-gray-400 text-center">ยังไม่มีรอบการให้บริการ — กด "เพิ่มรอบ" เพื่อเริ่ม</div>
+                        )}
                         {visibleRounds.map(r => {
                           const rb = roundStatusBadge(r);
                           const hasAlert = !!r.alert;

@@ -113,20 +113,8 @@ export async function POST(req: NextRequest) {
     if (!String(patient_name).trim()) {
       return NextResponse.json({ success: false, message: "กรุณาระบุชื่อผู้รับบริการ" }, { status: 400 });
     }
-    // ✅ บันทึกบริการใหม่ได้ครั้งละ 1 รอบเท่านั้น (ล็อก) — เพิ่มรอบใช้ add_rounds ภายหลัง
-    if (!Array.isArray(rounds) || rounds.length !== 1) {
-      return NextResponse.json({ success: false, message: "ระบบใหม่บันทึกได้ครั้งละ 1 รอบ — เพิ่มรอบได้ภายหลังที่หน้าสถานะประจำวัน" }, { status: 400 });
-    }
-    const total = 1;
-    for (let i = 0; i < rounds.length; i++) {
-      const r = rounds[i] || {};
-      if (!TIME_RE.test(r.planned_in) || !TIME_RE.test(r.planned_out)) {
-        return NextResponse.json({ success: false, message: `รอบที่ ${i + 1}: รูปแบบเวลาไม่ถูกต้อง (HH:MM)` }, { status: 400 });
-      }
-      if (r.planned_in >= r.planned_out) {
-        return NextResponse.json({ success: false, message: `รอบที่ ${i + 1}: เวลาเข้าต้องน้อยกว่าเวลาออก` }, { status: 400 });
-      }
-    }
+    // ✅ บันทึกบริการใหม่ = ลงทะเบียนผู้รับบริการก่อน ยังไม่ต้องระบุเวลา/รอบ
+    //    รอบจะถูกเพิ่มทีหลังผ่าน add_rounds (เริ่มนับตั้งแต่รอบที่ 1)
     const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(service_date) ? service_date : todayTH();
     // ✅ ห้ามบันทึกย้อนหลัง — รับเฉพาะวันนี้หรืออนาคต
     if (serviceDate < todayTH()) {
@@ -178,19 +166,11 @@ export async function POST(req: NextRequest) {
           String(patient_name).trim(),
           String(id_card_number).trim() || null,
           String(phone).trim() || null,
-          total,
+          0, // ยังไม่มีรอบ — เพิ่มภายหลังผ่าน add_rounds
           String(created_by).trim(),
         ]
       );
       const sessionId = ins.insertId;
-
-      for (let i = 0; i < rounds.length; i++) {
-        await conn.query(
-          `INSERT INTO herb_room_rounds (session_id, round_no, planned_in, planned_out, status)
-           VALUES (?, ?, ?, ?, 'scheduled')`,
-          [sessionId, i + 1, rounds[i].planned_in, rounds[i].planned_out]
-        );
-      }
 
       await conn.commit();
       return NextResponse.json({ success: true, session_id: sessionId });

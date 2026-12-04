@@ -36,24 +36,30 @@ export async function POST(req: NextRequest) {
     const action = String(body?.action || "");
 
     // ================= add_rounds: เพิ่มรอบให้เซสชันเดิม =================
+    // body: { action:'add_rounds', session_id, duration: 10|15, count?: 1-10 }
+    // เวลาเริ่ม (planned_in) = เวลาที่บันทึก, เวลาสิ้นสุด = +duration นาที
     if (action === "add_rounds") {
       const sessionId = Number(body?.session_id);
-      const newRounds = body?.rounds;
+      const duration = Number(body?.duration);
+      const count = Math.max(1, Math.min(MAX_ROUNDS, Number(body?.count) || 1));
       if (!Number.isInteger(sessionId) || sessionId <= 0) {
         return NextResponse.json({ success: false, message: "session_id ไม่ถูกต้อง" }, { status: 400 });
       }
-      if (!Array.isArray(newRounds) || newRounds.length < 1 || newRounds.length > MAX_ROUNDS) {
-        return NextResponse.json({ success: false, message: "กรุณาระบุรอบที่ต้องการเพิ่ม 1-10 รอบ" }, { status: 400 });
+      if (duration !== 10 && duration !== 15) {
+        return NextResponse.json({ success: false, message: "กรุณาเลือกเวลานึ่ง 10 หรือ 15 นาที" }, { status: 400 });
       }
-      for (let i = 0; i < newRounds.length; i++) {
-        const r = newRounds[i] || {};
-        if (!TIME_RE.test(r.planned_in) || !TIME_RE.test(r.planned_out)) {
-          return NextResponse.json({ success: false, message: `รอบที่ ${i + 1}: รูปแบบเวลาไม่ถูกต้อง (HH:MM)` }, { status: 400 });
-        }
-        if (r.planned_in >= r.planned_out) {
-          return NextResponse.json({ success: false, message: `รอบที่ ${i + 1}: เวลาเข้าต้องน้อยกว่าเวลาออก` }, { status: 400 });
-        }
-      }
+
+      // คำนวณเวลาเริ่ม-สิ้นสุด (HH:MM เวลาไทย) — รอบที่เพิ่มพร้อมกันเรียงต่อเนื่องกัน
+      const nowTHdt = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+      const baseMin = nowTHdt.getHours() * 60 + nowTHdt.getMinutes();
+      const toHHMM = (min: number) => {
+        const m = ((min % 1440) + 1440) % 1440;
+        return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      };
+      const slots = Array.from({ length: count }, (_, i) => ({
+        planned_in: toHHMM(baseMin + i * duration),
+        planned_out: toHHMM(baseMin + (i + 1) * duration),
+      }));
 
       const conn = await pool.getConnection();
       try {
@@ -83,12 +89,12 @@ export async function POST(req: NextRequest) {
           [sessionId]
         );
         const curCount = Number(cntRows[0]?.c || 0);
-        if (curCount + newRounds.length > MAX_ROUNDS) {
+        if (curCount + count > MAX_ROUNDS) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: `จำนวนรอบรวมต้องไม่เกิน ${MAX_ROUNDS} รอบ` }, { status: 400 });
         }
         let roundNo = Number(cntRows[0]?.max_no || 0) + 1;
-        for (const r of newRounds) {
+        for (const r of slots) {
           await conn.query(
             `INSERT INTO herb_room_rounds (session_id, round_no, planned_in, planned_out, status)
              VALUES (?, ?, ?, ?, 'scheduled')`,
@@ -97,10 +103,10 @@ export async function POST(req: NextRequest) {
         }
         await conn.query(
           `UPDATE herb_room_sessions SET total_rounds = ?, status='active' WHERE id = ?`,
-          [curCount + newRounds.length, sessionId]
+          [curCount + count, sessionId]
         );
         await conn.commit();
-        return NextResponse.json({ success: true, added: newRounds.length });
+        return NextResponse.json({ success: true, added: count });
       } catch (e) {
         await conn.rollback();
         throw e;

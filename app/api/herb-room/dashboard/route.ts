@@ -65,15 +65,10 @@ export async function GET(req: NextRequest) {
       const inMin = timeToMinutes(r.planned_in);
       const outMin = timeToMinutes(r.planned_out);
 
-      // due_out: เลยเวลาออกแล้ว (ทั้ง in_service และ scheduled ที่ไม่ได้กดเข้า)
-      // due_in : ถึงเวลาเข้าแล้ว (ทุกรอบที่ยังไม่เสร็จ/ยกเลิก)
+      // แจ้งเตือนเฉพาะตอนครบเวลา (due_out) — ไม่แจ้งเตือนเวลาเข้าแล้ว
       let alert: string | null = null;
-      if (r.status === "finished" || r.status === "cancelled") {
-        alert = null;
-      } else if (nowMin >= outMin) {
+      if (r.status !== "finished" && r.status !== "cancelled" && nowMin >= outMin) {
         alert = "due_out";
-      } else if (nowMin >= inMin) {
-        alert = "due_in";
       }
 
       list.push({

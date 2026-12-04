@@ -554,7 +554,7 @@ export default function HerbRoomPage() {
                     }`}>
                       <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <span className="w-7 h-7 flex items-center justify-center bg-emerald-100 text-emerald-700 font-extrabold rounded-full text-xs shrink-0">{rowNo}</span>
+                          <span className="w-8 h-8 flex items-center justify-center bg-emerald-600 text-white font-extrabold rounded-full text-sm shadow-sm shrink-0">{rowNo}</span>
                           <div>
                           <div className="font-bold text-gray-800 flex items-center gap-2">
                             <UserCheck className="w-4 h-4 text-emerald-600" />

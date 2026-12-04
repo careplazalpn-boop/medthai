@@ -348,13 +348,10 @@ export default function HerbRoomPage() {
     setServiceDate(toISODate(d));
   };
 
-  // นับเฉพาะ alert ของเซสชันที่ user ปัจจุบันเป็นผู้บันทึก (created_by ตรงกับชื่อ admin)
+  // นับ alert ทั้งหมด (admin ทุกคนได้ยินแจ้งเตือน ไม่จำกัดเฉพาะผู้บันทึก)
   const alertCount = useMemo(
-    () => sessions.reduce((n, s) =>
-      n + (s.created_by && s.created_by === user?.name
-        ? s.rounds.filter(r => r.alert).length
-        : 0), 0),
-    [sessions, user?.name]
+    () => sessions.reduce((n, s) => n + s.rounds.filter(r => r.alert).length, 0),
+    [sessions]
   );
 
   // ---------- เสียงแจ้งเตือน: ย้ายไป HerbRoomAlerter (global, ดังขึ้น 30%, ดังทุกหน้า) ----------
@@ -586,7 +583,6 @@ export default function HerbRoomPage() {
               <div className="space-y-4">
                 {sessions.map(s => {
                   const sb = sessionStatusBadge(s.status);
-                  const isOwner = !!s.created_by && s.created_by === user?.name;
                   return (
                     <div key={s.id} className={`bg-white rounded-xl shadow overflow-hidden border-l-4 ${
                       s.status === "active" ? "border-l-blue-500" : s.status === "completed" ? "border-l-emerald-500" : "border-l-gray-400"
@@ -663,7 +659,7 @@ export default function HerbRoomPage() {
                       <div className="border-t border-gray-100 divide-y">
                         {s.rounds.map(r => {
                           const rb = roundStatusBadge(r);
-                          const hasAlert = !!r.alert && isOwner;
+                          const hasAlert = !!r.alert;
                           return (
                             <div key={r.id} className={`px-4 py-3 flex flex-wrap items-center gap-3 ${hasAlert ? "bg-amber-50" : ""} ${r.status === "cancelled" ? "opacity-60" : ""}`}>
                               <div className="w-14 text-sm font-bold text-gray-500">รอบ {r.round_no}</div>

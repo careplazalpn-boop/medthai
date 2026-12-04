@@ -72,11 +72,9 @@ export default function HerbRoomAlerter() {
         const res = await fetch(`/api/herb-room/dashboard?date=${todayTH()}`);
         const d = await res.json();
         if (!d?.success) return;
+        // admin ทุกคนได้ยินแจ้งเตือนทุกรายการ (ไม่จำกัดเฉพาะผู้บันทึก)
         const n = (d.sessions || []).reduce(
-          (c: number, s: any) =>
-            c + (s.created_by && s.created_by === user.name
-              ? s.rounds.filter((r: any) => r.alert).length
-              : 0),
+          (c: number, s: any) => c + s.rounds.filter((r: any) => r.alert).length,
           0
         );
         alertsRef.current = n;

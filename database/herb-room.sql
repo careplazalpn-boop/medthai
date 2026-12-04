@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS herb_room_rounds (
   planned_out   TIME         NOT NULL,                  -- เวลาที่กำหนดให้สุดท้ายออก
   actual_in_at  DATETIME     NULL,                      -- เวลาจริงที่ admin ยืนยันเข้าใช้บริการ
   actual_out_at DATETIME     NULL,                      -- เวลาจริงที่ admin ยืนยันสิ้นสุดบริการ
-  status        ENUM('scheduled','in_service','finished') NOT NULL DEFAULT 'scheduled',
+  status        ENUM('scheduled','in_service','finished','cancelled') NOT NULL DEFAULT 'scheduled',
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_session_round (session_id, round_no),
   CONSTRAINT fk_herb_rounds_session

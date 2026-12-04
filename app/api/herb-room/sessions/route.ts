@@ -27,6 +27,49 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+
+    // ---- action: ยกเลิกการให้บริการประจำวัน ----
+    // ยกเลิก session + ยกเลิกทุกรอบที่ยังไม่จบรอบ (scheduled/in_service → cancelled)
+    // รอบที่ finished แล้วคงไว้เป็นประวัติ
+    if (String(body?.action || "") === "cancel") {
+      const sessionId = Number(body?.session_id);
+      if (!Number.isInteger(sessionId) || sessionId <= 0) {
+        return NextResponse.json({ success: false, message: "session_id ไม่ถูกต้อง" }, { status: 400 });
+      }
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [sRows]: any = await conn.query(
+          `SELECT id, status FROM herb_room_sessions WHERE id = ? FOR UPDATE`,
+          [sessionId]
+        );
+        if (!sRows.length) {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
+        }
+        if (sRows[0].status !== "active") {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "ยกเลิกได้เฉพาะบริการที่กำลังดำเนินการอยู่" }, { status: 409 });
+        }
+        await conn.query(
+          `UPDATE herb_room_sessions SET status='cancelled' WHERE id=?`,
+          [sessionId]
+        );
+        await conn.query(
+          `UPDATE herb_room_rounds SET status='cancelled'
+           WHERE session_id=? AND status IN ('scheduled','in_service')`,
+          [sessionId]
+        );
+        await conn.commit();
+        return NextResponse.json({ success: true });
+      } catch (e) {
+        await conn.rollback();
+        throw e;
+      } finally {
+        conn.release();
+      }
+    }
+
     const {
       hn = "",
       patient_name = "",
@@ -59,6 +102,10 @@ export async function POST(req: NextRequest) {
       }
     }
     const serviceDate = /^\d{4}-\d{2}-\d{2}$/.test(service_date) ? service_date : todayTH();
+    // ✅ ห้ามบันทึกย้อนหลัง — รับเฉพาะวันนี้หรืออนาคต
+    if (serviceDate < todayTH()) {
+      return NextResponse.json({ success: false, message: "ไม่สามารถบันทึกบริการย้อนหลังได้" }, { status: 400 });
+    }
     if (!String(created_by).trim()) {
       return NextResponse.json({ success: false, message: "ไม่พบข้อมูลผู้บันทึก" }, { status: 400 });
     }
@@ -66,6 +113,34 @@ export async function POST(req: NextRequest) {
     const conn = await pool.getConnection();
     try {
       await conn.beginTransaction();
+
+      // ✅ กันบันทึกซ้ำ: ผู้ป่วยคนเดิมในวันเดียวกันมีเซสชันได้แค่ 1 อัน
+      //    (รอบแรกบันทึกได้รอบเดียว — รอบเพิ่มเติมให้ใช้ action add_rounds แทน)
+      //    ระบุผู้ป่วยด้วย hn → id_card → phone → ชื่อ (ตามลำดับที่มีข้อมูล)
+      const hnKey = String(hn).trim();
+      const idKey = String(id_card_number).trim();
+      const phKey = String(phone).trim();
+      const nmKey = String(patient_name).trim();
+      const keyOf = (r: any) =>
+        r.hn ? `hn:${r.hn}`
+        : r.id_card_number ? `id:${r.id_card_number}`
+        : r.phone ? `ph:${r.phone}`
+        : `nm:${r.patient_name}`;
+      const patientKey = hnKey ? `hn:${hnKey}` : idKey ? `id:${idKey}` : phKey ? `ph:${phKey}` : `nm:${nmKey}`;
+
+      const [existRows]: any = await conn.query(
+        `SELECT hn, id_card_number, phone, patient_name
+         FROM herb_room_sessions
+         WHERE service_date = ? AND status IN ('active','completed')`,
+        [serviceDate]
+      );
+      if ((existRows || []).some((r: any) => keyOf(r) === patientKey)) {
+        await conn.rollback();
+        return NextResponse.json(
+          { success: false, message: "ผู้รับบริการนี้มีรายการบริการในวันนี้แล้ว — กรุณาเพิ่มรอบในหน้าสถานะประจำวันแทน" },
+          { status: 409 }
+        );
+      }
 
       const [ins]: any = await conn.query(
         `INSERT INTO herb_room_sessions

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Leaf,
@@ -357,36 +357,7 @@ export default function HerbRoomPage() {
     [sessions, user?.name]
   );
 
-  // ---------- เสียงแจ้งเตือนต่อเนื่องจนกว่าจะยืนยันครบ ----------
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const beep = useCallback(() => {
-    try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === "suspended") ctx.resume().catch(() => {});
-      const tone = (freq: number, when: number) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.frequency.value = freq; gain.gain.value = 0.08;
-        osc.start(ctx.currentTime + when);
-        osc.stop(ctx.currentTime + when + 0.22);
-      };
-      tone(880, 0);
-      tone(660, 0.28);
-    } catch { /* ignore audio errors */ }
-  }, []);
-
-  // มีรายการค้างยืนยัน (due_in/due_out) → beep ทุก 2 วินาที จนกว่า alert จะหมด
-  useEffect(() => {
-    if (alertCount === 0) return;
-    beep();
-    const t = setInterval(beep, 2000);
-    return () => clearInterval(t);
-  }, [alertCount, beep]);
-
+  // ---------- เสียงแจ้งเตือน: ย้ายไป HerbRoomAlerter (global, ดังขึ้น 30%, ดังทุกหน้า) ----------
   // ---------- guards ----------
   if (!isAdmin) {
     return (

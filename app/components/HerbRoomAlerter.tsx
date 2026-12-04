@@ -1,0 +1,103 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { useAuth } from "@/context/AuthContext";
+
+/**
+ * HerbRoomAlerter — แจ้งเตือนเสียงห้องอบสมุนไพรระดับ global
+ * ทำงานนอกหน้า /herb-room ด้วย (mount ที่ root layout)
+ * - poll /api/herb-room/dashboard ทุก 30 วิ
+ * - มี alert (due_in/due_out) ของเซสชันที่ user เป็นผู้บันทึก → beep ทุก 2 วิ
+ *   จนกว่าจะดำเนินการครบ
+ * - เสียงดังขึ้น 30% (gain 0.104 เทียบเดิม 0.08)
+ */
+
+const POLL_MS = 30_000;
+const BEAT_MS = 2_000;
+const GAIN = 0.104; // +30% จาก 0.08
+
+function todayTH(): string {
+  const n = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
+}
+
+export default function HerbRoomAlerter() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const audioRef = useRef<AudioContext | null>(null);
+  const alertsRef = useRef(0);
+
+  // AudioContext ต้องถูกสร้างหลัง user gesture (นโยบาย autoplay ของเบราว์เซอร์)
+  useEffect(() => {
+    const unlock = () => {
+      try {
+        if (!audioRef.current) {
+          audioRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+        }
+        if (audioRef.current.state === "suspended") audioRef.current.resume().catch(() => {});
+      } catch { /* ignore */ }
+    };
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  const beep = () => {
+    try {
+      const ctx = audioRef.current;
+      if (!ctx) return;
+      if (ctx.state === "suspended") { ctx.resume().catch(() => {}); return; }
+      const tone = (freq: number, when: number) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.frequency.value = freq; gain.gain.value = GAIN;
+        osc.start(ctx.currentTime + when);
+        osc.stop(ctx.currentTime + when + 0.22);
+      };
+      tone(880, 0);
+      tone(660, 0.28);
+    } catch { /* ignore audio errors */ }
+  };
+
+  // poll alerts ของวันนี้
+  useEffect(() => {
+    if (!isAdmin || !user?.name) return;
+    const check = async () => {
+      try {
+        const res = await fetch(`/api/herb-room/dashboard?date=${todayTH()}`);
+        const d = await res.json();
+        if (!d?.success) return;
+        const n = (d.sessions || []).reduce(
+          (c: number, s: any) =>
+            c + (s.created_by && s.created_by === user.name
+              ? s.rounds.filter((r: any) => r.alert).length
+              : 0),
+          0
+        );
+        alertsRef.current = n;
+        if (n > 0) beep();
+      } catch { /* ignore */ }
+    };
+    check();
+    const t = setInterval(check, POLL_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, user?.name]);
+
+  // beep ต่อเนื่องทุก 2 วิ ขณะที่ยังมี alert ค้าง
+  useEffect(() => {
+    if (!isAdmin) return;
+    const t = setInterval(() => {
+      if (alertsRef.current > 0) beep();
+    }, BEAT_MS);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
+
+  return null;
+}

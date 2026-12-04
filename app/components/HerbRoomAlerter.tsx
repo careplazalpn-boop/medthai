@@ -14,7 +14,7 @@ import { useAuth } from "@/context/AuthContext";
 
 const POLL_MS = 30_000;
 const BEAT_MS = 2_000;
-const GAIN = 0.104; // +30% จาก 0.08
+const GAIN = 0.156; // +50% จาก 0.104 (รวม +95% จากค่าเดิม 0.08)
 
 function todayTH(): string {
   const n = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));

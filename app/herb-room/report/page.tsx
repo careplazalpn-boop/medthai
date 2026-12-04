@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Leaf, ChevronLeft, ChevronRight, Loader2, Download } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -167,8 +167,8 @@ export default function HerbRoomReportPage() {
                       <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-500">ไม่มีข้อมูลในช่วงที่เลือก</td></tr>
                     )}
                     {(data?.sessions || []).map((r: any, idx: number) => (
-                      <>
-                      <tr key={r.id} onClick={() => setExpandedId(expandedId === r.id ? null : r.id)}
+                      <Fragment key={r.id}>
+                      <tr onClick={() => setExpandedId(expandedId === r.id ? null : r.id)}
                         className={`hover:bg-gray-50 cursor-pointer ${expandedId === r.id ? "bg-emerald-50/60" : ""}`}>
                         <td className="px-4 py-3 text-center text-gray-500 font-semibold">{(page - 1) * limit + idx + 1}</td>
                         <td className="px-4 py-3 whitespace-nowrap">{formatThaiDate(r.service_date)}</td>
@@ -211,7 +211,7 @@ export default function HerbRoomReportPage() {
                           </td>
                         </tr>
                       )}
-                      </>
+                      </Fragment>
                     ))}
                   </tbody>
                 </table>

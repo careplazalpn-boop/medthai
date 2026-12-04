@@ -90,9 +90,15 @@ export default function HerbRoomAlerter() {
     // refresh ทันทีเมื่อหน้า herb-room แจ้งว่า data เปลี่ยน (หลัง enter/finish/cancel/add/delete)
     const onChanged = () => check();
     window.addEventListener("herb-room-data-changed", onChanged);
+    // refresh เมื่อ user กลับมาที่แท็บ/หน้าต่าง (กันเสียงค้างจาก state เก่า)
+    const onVisible = () => { if (document.visibilityState === "visible") check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
     return () => {
       clearInterval(t);
       window.removeEventListener("herb-room-data-changed", onChanged);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
       window.dispatchEvent(new CustomEvent("herb-room-alert-count", { detail: 0 }));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

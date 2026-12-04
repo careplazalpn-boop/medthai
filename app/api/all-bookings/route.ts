@@ -388,6 +388,41 @@ export async function DELETE(req: Request) {
       }
     }
 
+    // ?ids=1,2,3 → ลบเฉพาะรายการที่เลือก (admin เท่านั้น, ลบได้เฉพาะ status='ยกเลิก')
+    const idsParam = url.searchParams.get("ids");
+    if (idsParam) {
+      const roleId = Number(url.searchParams.get("role_id") || 0);
+      if (roleId !== 909) {
+        return NextResponse.json({ success: false, error: "ไม่มีสิทธิ์ลบข้อมูล" }, { status: 403 });
+      }
+      const ids = idsParam.split(",").map(Number).filter(n => Number.isInteger(n) && n > 0).slice(0, 500);
+      if (ids.length === 0) {
+        return NextResponse.json({ success: false, error: "ไม่พบรายการที่เลือก" }, { status: 400 });
+      }
+      const ph = ids.map(() => "?").join(",");
+      const conn = await pool.getConnection();
+      try {
+        await conn.beginTransaction();
+        await conn.execute(
+          `DELETE sbb FROM special_bed_bookings sbb
+           INNER JOIN bookings b ON sbb.booking_id = b.id
+           WHERE b.id IN (${ph}) AND b.status = 'ยกเลิก'`,
+          ids
+        );
+        const [result]: any = await conn.execute(
+          `DELETE FROM bookings WHERE id IN (${ph}) AND status = 'ยกเลิก'`,
+          ids
+        );
+        await conn.commit();
+        return NextResponse.json({ success: true, deleted: result.affectedRows || 0 });
+      } catch (e) {
+        await conn.rollback();
+        throw e;
+      } finally {
+        conn.release();
+      }
+    }
+
     if (!id)
       return NextResponse.json({ success: false, error: "ไม่พบ id" }, { status: 400 });
 

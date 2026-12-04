@@ -94,6 +94,7 @@ export default function AllBookingsPage() {
   const [metaLoading, setMetaLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [purging, setPurging] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const loading = listLoading || metaLoading || exporting;
   const [reloadKey, setReloadKey] = useState(0); // ใช้กดลองใหม่เมื่อโหลดข้อมูลไม่สำเร็จ
   const [page, setPage] = useState(1);
@@ -139,6 +140,7 @@ export default function AllBookingsPage() {
     const controller = new AbortController();
     setListLoading(true);
     setError(null);
+    setSelectedIds(new Set()); // ล้างการเลือกเดิมเมื่อ filter/หน้าเปลี่ยน
     (async () => {
       try {
         // ✅ encodeURIComponent ทุกค่า กันชื่อที่มีอักขระพิเศษ (& # + ฯลฯ) ทำให้ query string เพี้ยน
@@ -416,6 +418,51 @@ export default function AllBookingsPage() {
       }
     } catch {
       alert(`ไม่สามารถ${action==="cancel"?"ยกเลิก":"ยืนยัน"}การจองได้`);
+    }
+  };
+
+  // ✅ เลือก/ยกเลิกรายการที่จะลบ (ใช้ได้เฉพาะ Admin + filter สถานะ=ยกเลิก)
+  const canSelectCancelled = isAdmin && filterStatus === "cancelled";
+  const pageIds = filteredBookings.map(b => b.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.has(id));
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+  const toggleSelectAll = () => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (allPageSelected) pageIds.forEach(id => next.delete(id));
+      else pageIds.forEach(id => next.add(id));
+      return next;
+    });
+  };
+
+  // ✅ ลบเฉพาะรายการที่ติ๊กเลือก (server บังคับอีกชั้นให้ลบได้เฉพาะ status='ยกเลิก')
+  const handleDeleteSelected = async () => {
+    const ids = [...selectedIds];
+    if (ids.length === 0) { alert("กรุณาเลือกรายการที่ต้องการลบก่อน"); return; }
+    if (!confirm(`ยืนยันลบรายการที่เลือก ${ids.length} รายการ?\nการกระทำนี้ไม่สามารถย้อนกลับได้`)) return;
+    setPurging(true);
+    try {
+      const res = await fetch(`/api/all-bookings?ids=${ids.join(",")}&role_id=${user?.role_id || ""}`, { method: "DELETE" });
+      const data = await res.json();
+      if (data.success) {
+        alert(`ลบรายการแล้ว ${data.deleted} รายการ`);
+        setSelectedIds(new Set());
+        setPage(1);
+        setReloadKey(k => k + 1);
+      } else {
+        alert(data.error || "ลบข้อมูลไม่สำเร็จ");
+      }
+    } catch {
+      alert("เกิดข้อผิดพลาดในการลบข้อมูล");
+    } finally {
+      setPurging(false);
     }
   };
 
@@ -756,15 +803,37 @@ export default function AllBookingsPage() {
           </div>
 
           <div className="flex w-full sm:w-auto items-end ml-auto mt-2 sm:mt-0 gap-2">
-            {/* ✅ Admin: ลบรายการยกเลิกทั้งหมด — แสดงเฉพาะตอนกรองสถานะ=ยกเลิก */}
+            {/* ✅ Admin + filter ยกเลิก: เลือกทั้งหมด/ลบที่เลือก */}
+            {isAdmin && filterStatus === "cancelled" && (
+              <>
+                <label className="h-10 px-3 flex items-center gap-2 text-sm font-semibold text-gray-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    onChange={toggleSelectAll}
+                    className="w-4 h-4 accent-red-600 cursor-pointer"
+                  />
+                  เลือกทั้งหมด
+                </label>
+                <button
+                  onClick={handleDeleteSelected}
+                  disabled={purging || selectedIds.size === 0}
+                  className="h-10 px-4 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+                >
+                  {purging ? <ImSpinner2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                  ลบที่เลือก ({selectedIds.size})
+                </button>
+              </>
+            )}
             {isAdmin && filterStatus === "cancelled" && (
               <button
                 onClick={handlePurgeCancelled}
                 disabled={purging || summary.totalCancelled === 0}
-                className="h-10 px-4 bg-red-600 text-white rounded-xl font-bold hover:bg-red-700 transition text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+                className="h-10 px-4 bg-rose-700 text-white rounded-xl font-bold hover:bg-rose-800 transition text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+                title="ลบรายการยกเลิกทั้งหมดตามตัวกรองปัจจุบัน"
               >
                 {purging ? <ImSpinner2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                ลบรายการยกเลิกทั้งหมด ({summary.totalCancelled})
+                ลบยกเลิกทั้งหมด ({summary.totalCancelled})
               </button>
             )}
             <button 
@@ -837,6 +906,17 @@ export default function AllBookingsPage() {
                   : `${getStatusColor(b)}`
               }`}
             >
+              {/* ✅ Admin + filter ยกเลิก: checkbox เลือกรายการที่จะลบ */}
+              {canSelectCancelled && (
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(b.id)}
+                  onChange={() => toggleSelect(b.id)}
+                  className="w-5 h-5 accent-red-600 cursor-pointer shrink-0 mr-2"
+                  title="เลือกรายการนี้เพื่อลบ"
+                />
+              )}
+
               {/* เลขลำดับ */}
               <div className="flex items-center gap-2 pr-0 sm:pr-4 mb-3 sm:mb-0">
                 <span className="w-8 h-8 flex items-center justify-center bg-emerald-100 text-emerald-700 font-extrabold rounded-full text-sm">

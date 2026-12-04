@@ -67,7 +67,9 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
         }
         const session = sRows[0];
-        if (session.status !== "active") {
+        // ✅ เพิ่มรอบได้ทั้ง active และ completed — รอบก่อนหน้าอาจจบไปแล้ว
+        //    (completed ไม่ใช่สถานะปิดตาย เพิ่มรอบเมื่อไหร่ก็ได้ภายในวันนี้)
+        if (session.status !== "active" && session.status !== "completed") {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "เพิ่มรอบได้เฉพาะบริการที่กำลังดำเนินการอยู่" }, { status: 409 });
         }
@@ -94,7 +96,7 @@ export async function POST(req: NextRequest) {
           );
         }
         await conn.query(
-          `UPDATE herb_room_sessions SET total_rounds = ? WHERE id = ?`,
+          `UPDATE herb_room_sessions SET total_rounds = ?, status='active' WHERE id = ?`,
           [curCount + newRounds.length, sessionId]
         );
         await conn.commit();

@@ -85,8 +85,12 @@ export default function HerbRoomAlerter() {
     };
     check();
     const t = setInterval(check, POLL_MS);
+    // refresh ทันทีเมื่อหน้า herb-room แจ้งว่า data เปลี่ยน (หลัง enter/finish/cancel/add/delete)
+    const onChanged = () => check();
+    window.addEventListener("herb-room-data-changed", onChanged);
     return () => {
       clearInterval(t);
+      window.removeEventListener("herb-room-data-changed", onChanged);
       window.dispatchEvent(new CustomEvent("herb-room-alert-count", { detail: 0 }));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

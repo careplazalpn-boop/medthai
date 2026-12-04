@@ -244,6 +244,7 @@ export default function HerbRoomPage() {
         setRounds([{ planned_in: "", planned_out: "" }]);
         setTab("dashboard");
         setServiceDate(serviceDateInput);
+        window.dispatchEvent(new Event("herb-room-data-changed"));
         fetchDashboard(serviceDateInput);
       } else {
         setFormError(data?.message || "บันทึกไม่สำเร็จ");
@@ -267,6 +268,7 @@ export default function HerbRoomPage() {
       });
       const data = await res.json();
       if (!data?.success) alert(data?.message || "ดำเนินการไม่สำเร็จ");
+      window.dispatchEvent(new Event("herb-room-data-changed"));
       fetchDashboard(serviceDate);
     } catch {
       alert("เกิดข้อผิดพลาด");
@@ -291,6 +293,7 @@ export default function HerbRoomPage() {
       if (data?.success) {
         setAddRoundFor(null);
         setAddIn(""); setAddOut("");
+        window.dispatchEvent(new Event("herb-room-data-changed"));
         fetchDashboard(serviceDate);
       } else {
         alert(data?.message || "เพิ่มรอบไม่สำเร็จ");
@@ -314,6 +317,7 @@ export default function HerbRoomPage() {
       });
       const data = await res.json();
       if (!data?.success) alert(data?.message || "ยกเลิกไม่สำเร็จ");
+      window.dispatchEvent(new Event("herb-room-data-changed"));
       fetchDashboard(serviceDate);
     } catch {
       alert("เกิดข้อผิดพลาด");
@@ -334,6 +338,7 @@ export default function HerbRoomPage() {
       });
       const data = await res.json();
       if (!data?.success) alert(data?.message || "ลบไม่สำเร็จ");
+      window.dispatchEvent(new Event("herb-room-data-changed"));
       fetchDashboard(serviceDate);
     } catch {
       alert("เกิดข้อผิดพลาด");

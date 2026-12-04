@@ -47,7 +47,15 @@ export default function HamburgerMenu({ rightSlot }: HamburgerMenuProps) {
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
+  const [herbAlerts, setHerbAlerts] = useState(0);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  // รับจำนวน alert ห้องอบสมุนไพรจาก HerbRoomAlerter (global poll)
+  useEffect(() => {
+    const handler = (e: Event) => setHerbAlerts(Number((e as CustomEvent).detail) || 0);
+    window.addEventListener("herb-room-alert-count", handler);
+    return () => window.removeEventListener("herb-room-alert-count", handler);
+  }, []);
 
   const isAdmin = user?.role === "admin";
 
@@ -93,10 +101,15 @@ export default function HamburgerMenu({ rightSlot }: HamburgerMenuProps) {
         <div className="flex items-center gap-2 sm:gap-13">
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="text-white text-xl sm:text-2xl cursor-pointer"
+            className="text-white text-xl sm:text-2xl cursor-pointer relative"
             title="เมนู"
           >
             {menuOpen ? <X /> : <Menu />}
+            {herbAlerts > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 bg-red-600 text-white text-[10px] font-bold rounded-full flex items-center justify-center animate-pulse">
+                {herbAlerts}
+              </span>
+            )}
           </button>
 
           <div
@@ -307,6 +320,11 @@ export default function HamburgerMenu({ rightSlot }: HamburgerMenuProps) {
                 >
                   <Leaf className="w-4 h-4 text-emerald-400" />
                   <span>บริการห้องอบสมุนไพร</span>
+                  {herbAlerts > 0 && (
+                    <span className="ml-auto min-w-[20px] h-5 px-1.5 bg-red-600 text-white text-xs font-bold rounded-full flex items-center justify-center animate-pulse">
+                      {herbAlerts}
+                    </span>
+                  )}
                 </div>
 
                 <div

@@ -78,12 +78,17 @@ export default function HerbRoomAlerter() {
           0
         );
         alertsRef.current = n;
+        // แจ้ง component อื่น (เช่น HamburgerMenu badge) ผ่าน custom event
+        window.dispatchEvent(new CustomEvent("herb-room-alert-count", { detail: n }));
         if (n > 0) beep();
       } catch { /* ignore */ }
     };
     check();
     const t = setInterval(check, POLL_MS);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      window.dispatchEvent(new CustomEvent("herb-room-alert-count", { detail: 0 }));
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin, user?.name]);
 

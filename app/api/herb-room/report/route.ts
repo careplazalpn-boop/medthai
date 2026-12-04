@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from "next/server";
+import pool from "../../dbconnection/db";
+
+/**
+ * GET /api/herb-room/report?from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&limit=20
+ * รายงานรายละเอียดผู้รับบริการช่วงวันที่ + summary cards (sessions/rounds/เพศ)
+ */
+function todayTH(): string {
+  const n = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}`;
+}
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export async function GET(req: NextRequest) {
+  const sp = req.nextUrl.searchParams;
+  const today = todayTH();
+  const monthStart = today.slice(0, 8) + "01";
+  const from = DATE_RE.test(sp.get("from") || "") ? sp.get("from")! : monthStart;
+  const to = DATE_RE.test(sp.get("to") || "") ? sp.get("to")! : today;
+  const page = Math.max(1, parseInt(sp.get("page") || "1", 10) || 1);
+  const limit = [10, 20, 50, 100].includes(parseInt(sp.get("limit") || "20", 10))
+    ? parseInt(sp.get("limit") || "20", 10) : 20;
+  const offset = (page - 1) * limit;
+
+  try {
+    // summary: จำนวนเซสชัน / รอบ / เพศ ในช่วง
+    const [sumRows, sexRows, listRows, countRows]: any = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*) AS sessions,
+                (SELECT COUNT(*) FROM herb_room_rounds r
+                 INNER JOIN herb_room_sessions s ON s.id=r.session_id
+                 WHERE s.service_date BETWEEN ? AND ?) AS rounds
+         FROM herb_room_sessions WHERE service_date BETWEEN ? AND ?`,
+        [from, to, from, to]
+      ),
+      pool.query(
+        `SELECT COALESCE(u.sex,'') AS sex, COUNT(*) AS c
+         FROM herb_room_sessions s
+         LEFT JOIN med_user u ON u.hn = CONVERT(s.hn USING tis620)
+         WHERE s.service_date BETWEEN ? AND ?
+         GROUP BY u.sex`,
+        [from, to]
+      ),
+      pool.query(
+        `SELECT s.id, DATE_FORMAT(s.service_date,'%Y-%m-%d') AS service_date,
+                s.hn, s.patient_name, s.id_card_number, s.phone,
+                s.total_rounds, s.status, s.created_by,
+                COALESCE(u.sex,'') AS sex,
+                (SELECT COUNT(*) FROM herb_room_rounds r WHERE r.session_id=s.id) AS rounds_count
+         FROM herb_room_sessions s
+         LEFT JOIN med_user u ON u.hn = CONVERT(s.hn USING tis620)
+         WHERE s.service_date BETWEEN ? AND ?
+         ORDER BY s.service_date DESC, s.created_at DESC
+         LIMIT ? OFFSET ?`,
+        [from, to, limit, offset]
+      ),
+      pool.query(
+        `SELECT COUNT(*) AS c FROM herb_room_sessions WHERE service_date BETWEEN ? AND ?`,
+        [from, to]
+      ),
+    ]);
+
+    const sm = sumRows[0]?.[0] || {};
+    const sexMap: Record<string, number> = { male: 0, female: 0, unknown: 0 };
+    for (const r of sexRows[0] || []) {
+      const s = String(r.sex || "").trim();
+      const isMale = ["1", "ชาย", "M", "m", "male"].includes(s);
+      const isFemale = ["2", "หญิง", "F", "f", "female"].includes(s);
+      if (isMale) sexMap.male += Number(r.c);
+      else if (isFemale) sexMap.female += Number(r.c);
+      else sexMap.unknown += Number(r.c);
+    }
+
+    return NextResponse.json({
+      success: true,
+      from, to, page, limit,
+      total: Number(countRows[0]?.[0]?.c || 0),
+      totalPages: Math.max(1, Math.ceil(Number(countRows[0]?.[0]?.c || 0) / limit)),
+      summary: {
+        sessions: Number(sm.sessions || 0),
+        rounds: Number(sm.rounds || 0),
+        sex: sexMap,
+      },
+      sessions: listRows[0] || [],
+    });
+  } catch (error: any) {
+    console.error("herb-room report error:", { code: error?.code, message: error?.sqlMessage || error?.message });
+    const message = error?.code === "ER_NO_SUCH_TABLE"
+      ? "ยังไม่ได้สร้างตารางฐานข้อมูล กรุณารัน database/herb-room.sql ก่อน"
+      : "เกิดข้อผิดพลาดในการเชื่อมต่อฐานข้อมูล";
+    return NextResponse.json({ success: false, message }, { status: 500 });
+  }
+}

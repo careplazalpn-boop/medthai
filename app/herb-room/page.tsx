@@ -109,6 +109,7 @@ export default function HerbRoomPage() {
   // dashboard state
   const [serviceDate, setServiceDate] = useState(todayTH());
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [summary, setSummary] = useState<{ today: { sessions: number; rounds: number }; month: { sessions: number; rounds: number }; all: { sessions: number; rounds: number } } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<"dashboard" | "new">("dashboard");
@@ -140,6 +141,7 @@ export default function HerbRoomPage() {
       const data = await res.json();
       if (data?.success) {
         setSessions(data.sessions || []);
+        setSummary(data.summary || null);
         setError("");
       } else {
         setError(data?.message || "โหลดข้อมูลไม่สำเร็จ");
@@ -226,8 +228,8 @@ export default function HerbRoomPage() {
           id_card_number: patient.id_card_number,
           phone: patient.phone,
           service_date: serviceDateInput,
-          total_rounds: totalRounds,
-          rounds,
+          total_rounds: 1,
+          rounds: rounds.slice(0, 1),
           created_by: user?.name || "admin",
         }),
       });
@@ -483,27 +485,10 @@ export default function HerbRoomPage() {
               <h2 className="font-semibold text-gray-800 mb-2 flex items-center gap-1">
                 <Clock className="w-4 h-4" /> 2. วันที่ให้บริการและจำนวนรอบ
               </h2>
-              <div className="flex items-center gap-3 mb-3 flex-wrap">
-                <label className="text-sm text-gray-600 flex items-center gap-1">
-                  วันที่:
-                  <input
-                    type="date"
-                    value={serviceDateInput}
-                    min={todayTH()}
-                    onChange={e => setServiceDateInput(e.target.value)}
-                    className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                  />
-                </label>
+              <div className="flex items-center gap-2">
                 <span className="text-sm text-gray-600">จำนวนรอบ:</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  value={totalRounds}
-                  onChange={e => setRoundCount(parseInt(e.target.value || "1", 10))}
-                  className="w-20 border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
-                />
-                <span className="text-sm text-gray-500">รอบ</span>
+                <span className="w-20 border border-gray-200 bg-gray-50 rounded-lg px-2 py-1.5 text-sm text-center font-semibold text-gray-500">1 รอบ</span>
+                <span className="text-xs text-gray-400">(ล็อก — เพิ่มรอบได้ภายหลัง)</span>
               </div>
               <div className="space-y-2">
                 {rounds.map((r, i) => (
@@ -568,6 +553,26 @@ export default function HerbRoomPage() {
               </button>
             </div>
 
+            {/* summary cards: วันนี้ / เดือนนี้ / ทั้งหมด */}
+            {summary && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+                {([
+                  { label: "วันนี้", d: summary.today },
+                  { label: "เดือนนี้", d: summary.month },
+                  { label: "ทั้งหมด", d: summary.all },
+                ]).map(c => (
+                  <div key={c.label} className="bg-white rounded-xl shadow p-4">
+                    <div className="text-xs text-gray-500 font-semibold">{c.label}</div>
+                    <div className="flex items-baseline gap-3 mt-1">
+                      <span className="text-2xl font-bold text-emerald-700">{c.d.sessions}</span>
+                      <span className="text-xs text-gray-500">ผู้รับบริการ</span>
+                    </div>
+                    <div className="text-sm text-gray-600 mt-0.5">{c.d.rounds} รอบ</div>
+                  </div>
+                ))}
+              </div>
+            )}
+
             {loading ? (
               <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>
             ) : error ? (
@@ -597,7 +602,7 @@ export default function HerbRoomPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          {s.status === "active" && (
+                          {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                             <>
                               <button
                                 onClick={() => { setAddRoundFor(addRoundFor === s.id ? null : s.id); setAddIn(""); setAddOut(""); }}
@@ -683,7 +688,8 @@ export default function HerbRoomPage() {
                                     ยืนยันสิ้นสุดบริการ
                                   </button>
                                 )}
-                                {(r.status === "scheduled" || r.status === "in_service") && s.status === "active" && (
+                                {(r.status === "scheduled" || r.status === "in_service") &&
+                                 (s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                                   <button
                                     onClick={() => roundAction(r.id, "cancel")}
                                     disabled={busyRound === r.id}

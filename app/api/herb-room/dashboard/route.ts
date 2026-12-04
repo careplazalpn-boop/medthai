@@ -97,11 +97,31 @@ export async function GET(req: NextRequest) {
       rounds: roundsBySession.get(s.id) || [],
     }));
 
+    // ✅ summary cards: วันนี้ / เดือนนี้ / ทั้งหมด
+    const monthStart = serviceDate.slice(0, 8) + "01";
+    const [sumRows]: any = await pool.query(
+      `SELECT
+        (SELECT COUNT(*) FROM herb_room_sessions WHERE service_date = ?) AS today_sessions,
+        (SELECT COUNT(*) FROM herb_room_rounds r JOIN herb_room_sessions s ON s.id=r.session_id WHERE s.service_date = ?) AS today_rounds,
+        (SELECT COUNT(*) FROM herb_room_sessions WHERE service_date >= ? AND service_date <= ?) AS month_sessions,
+        (SELECT COUNT(*) FROM herb_room_rounds r JOIN herb_room_sessions s ON s.id=r.session_id WHERE s.service_date >= ? AND s.service_date <= ?) AS month_rounds,
+        (SELECT COUNT(*) FROM herb_room_sessions) AS all_sessions,
+        (SELECT COUNT(*) FROM herb_room_rounds) AS all_rounds`,
+      [serviceDate, serviceDate, monthStart, serviceDate, monthStart, serviceDate]
+    );
+    const sm = sumRows[0] || {};
+    const summary = {
+      today: { sessions: Number(sm.today_sessions || 0), rounds: Number(sm.today_rounds || 0) },
+      month: { sessions: Number(sm.month_sessions || 0), rounds: Number(sm.month_rounds || 0) },
+      all: { sessions: Number(sm.all_sessions || 0), rounds: Number(sm.all_rounds || 0) },
+    };
+
     return NextResponse.json({
       success: true,
       service_date: serviceDate,
       server_now_minutes: nowMin,
       sessions,
+      summary,
     });
   } catch (error: any) {
     console.error("herb-room dashboard error:", {

@@ -121,7 +121,8 @@ export async function POST(req: NextRequest) {
 
       // ดึงรอบพร้อมสถานะเซสชัน (กัน操作บนเซสชันที่ถูกยกเลิกแล้ว)
       const [roundRows]: any = await conn.query(
-        `SELECT r.id, r.session_id, r.status, s.status AS session_status
+        `SELECT r.id, r.session_id, r.status, s.status AS session_status,
+                DATE_FORMAT(s.service_date, '%Y-%m-%d') AS service_date
          FROM herb_room_rounds r
          INNER JOIN herb_room_sessions s ON s.id = r.session_id
          WHERE r.id = ? FOR UPDATE`,
@@ -139,6 +140,11 @@ export async function POST(req: NextRequest) {
       }
 
       if (action === "cancel") {
+        // ✅ ยกเลิกได้เฉพาะภายในวันที่ปัจจุบัน — ย้อนหลังไม่ได้
+        if (String(round.service_date) < todayTH()) {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "ไม่สามารถยกเลิกรอบย้อนหลังได้" }, { status: 400 });
+        }
         // ยกเลิกรอบที่ยังไม่จบ (scheduled/in_service) — รอบ finished เป็นประวัติจริง ยกเลิกไม่ได้
         if (round.status === "finished") {
           await conn.rollback();

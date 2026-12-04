@@ -40,16 +40,22 @@ export async function POST(req: NextRequest) {
       try {
         await conn.beginTransaction();
         const [sRows]: any = await conn.query(
-          `SELECT id, status FROM herb_room_sessions WHERE id = ? FOR UPDATE`,
+          `SELECT id, status, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date
+           FROM herb_room_sessions WHERE id = ? FOR UPDATE`,
           [sessionId]
         );
         if (!sRows.length) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
         }
-        if (sRows[0].status !== "active") {
+        // ✅ ยกเลิกได้เฉพาะภายในวันที่ปัจจุบัน — ย้อนหลังไม่ได้
+        if (String(sRows[0].service_date) < todayTH()) {
           await conn.rollback();
-          return NextResponse.json({ success: false, message: "ยกเลิกได้เฉพาะบริการที่กำลังดำเนินการอยู่" }, { status: 409 });
+          return NextResponse.json({ success: false, message: "ไม่สามารถยกเลิกบริการย้อนหลังได้" }, { status: 400 });
+        }
+        if (sRows[0].status === "cancelled") {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "บริการนี้ถูกยกเลิกแล้ว" }, { status: 409 });
         }
         await conn.query(
           `UPDATE herb_room_sessions SET status='cancelled' WHERE id=?`,
@@ -60,6 +66,7 @@ export async function POST(req: NextRequest) {
            WHERE session_id=? AND status IN ('scheduled','in_service')`,
           [sessionId]
         );
+        // ถ้าเซสชันเสร็จแล้วแต่ยังยกเลิกได้ (วันนี้) → คงสถานะ cancelled ตามที่ตั้ง
         await conn.commit();
         return NextResponse.json({ success: true });
       } catch (e) {
@@ -85,13 +92,11 @@ export async function POST(req: NextRequest) {
     if (!String(patient_name).trim()) {
       return NextResponse.json({ success: false, message: "กรุณาระบุชื่อผู้รับบริการ" }, { status: 400 });
     }
-    const total = Number(total_rounds);
-    if (!Number.isInteger(total) || total < 1 || total > 10) {
-      return NextResponse.json({ success: false, message: "จำนวนรอบต้องอยู่ระหว่าง 1-10" }, { status: 400 });
+    // ✅ บันทึกบริการใหม่ได้ครั้งละ 1 รอบเท่านั้น (ล็อก) — เพิ่มรอบใช้ add_rounds ภายหลัง
+    if (!Array.isArray(rounds) || rounds.length !== 1) {
+      return NextResponse.json({ success: false, message: "ระบบใหม่บันทึกได้ครั้งละ 1 รอบ — เพิ่มรอบได้ภายหลังที่หน้าสถานะประจำวัน" }, { status: 400 });
     }
-    if (!Array.isArray(rounds) || rounds.length !== total) {
-      return NextResponse.json({ success: false, message: `กรุณากำหนดเวลาเข้า-ออกให้ครบ ${total} รอบ` }, { status: 400 });
-    }
+    const total = 1;
     for (let i = 0; i < rounds.length; i++) {
       const r = rounds[i] || {};
       if (!TIME_RE.test(r.planned_in) || !TIME_RE.test(r.planned_out)) {

@@ -466,34 +466,6 @@ export default function AllBookingsPage() {
     }
   };
 
-  // ✅ Admin: ลบรายการที่ยกเลิกแล้วทั้งหมดตาม filter ปัจจุบัน (date/provider/therapist/timeSlot)
-  const handlePurgeCancelled = async () => {
-    const cnt = summary.totalCancelled;
-    if (cnt === 0) { alert("ไม่มีรายการยกเลิกให้ลบ"); return; }
-    const scope = filterDate && filterDate !== "all" ? `วันที่ ${filterDate}` : "ทุกวันที่";
-    if (!confirm(`ยืนยันลบรายการที่ยกเลิกแล้วทั้งหมด ${cnt} รายการ (${scope})?\nการกระทำนี้ไม่สามารถย้อนกลับได้`)) return;
-    setPurging(true);
-    try {
-      const q = (v: string) => encodeURIComponent(v || "");
-      const res = await fetch(
-        `/api/all-bookings?purge=cancelled&role_id=${user?.role_id || ""}&date=${q(filterDate)}&provider=${q(filterProvider)}&therapist=${q(filterTherapist)}&timeSlots=${q(filterTimeSlot)}`,
-        { method: "DELETE" }
-      );
-      const data = await res.json();
-      if (data.success) {
-        alert(`ลบรายการยกเลิกแล้ว ${data.deleted} รายการเรียบร้อย`);
-        setPage(1);
-        setReloadKey(k => k + 1);
-      } else {
-        alert(data.error || "ลบข้อมูลไม่สำเร็จ");
-      }
-    } catch {
-      alert("เกิดข้อผิดพลาดในการลบข้อมูล");
-    } finally {
-      setPurging(false);
-    }
-  };
-
   const handleCancelBed = async (b: Booking) => {
     if (bedCancelling) return;
     setBedCancelling(true);
@@ -824,17 +796,6 @@ export default function AllBookingsPage() {
                   ลบที่เลือก ({selectedIds.size})
                 </button>
               </>
-            )}
-            {isAdmin && filterStatus === "cancelled" && (
-              <button
-                onClick={handlePurgeCancelled}
-                disabled={purging || summary.totalCancelled === 0}
-                className="h-10 px-4 bg-rose-700 text-white rounded-xl font-bold hover:bg-rose-800 transition text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
-                title="ลบรายการยกเลิกทั้งหมดตามตัวกรองปัจจุบัน"
-              >
-                {purging ? <ImSpinner2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                ลบยกเลิกทั้งหมด ({summary.totalCancelled})
-              </button>
             )}
             <button 
               onClick={() => {

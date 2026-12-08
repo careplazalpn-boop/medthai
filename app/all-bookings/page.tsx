@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { 
   User, Phone, UserCheck, Clock, CalendarDays, 
-  BedDouble, CheckCircle2, AlertCircle, XCircle, Users, ClipboardList, Search, ChevronLeft, ChevronRight, Trash2
+  BedDouble, CheckCircle2, AlertCircle, XCircle, Users, ClipboardList, Search, ChevronLeft, ChevronRight, Trash2, Download
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AnimatePresence } from "framer-motion";
@@ -512,19 +512,7 @@ export default function AllBookingsPage() {
         </div>
       )}
       
-      <HamburgerMenu
-        rightSlot={
-          <button
-            onClick={exportToExcel}
-            className="flex items-center gap-1 sm:gap-2 px-4 sm:px-4 py-3 sm:py-3 rounded-lg bg-white text-emerald-700 font-semibold shadow text-sm sm:text-base transition hover:bg-gray-300"
-            title="ส่งออก Excel"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4 sm:w-5 sm:h-5 text-green-600" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M19 2H8a2 2 0 0 0-2 2v4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1h1a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2h-1V2zM8 4h11v16H5V8h1v-2zM7 10h10v2H7v-2zm0 4h10v2H7v-2z"/>
-            </svg>
-          </button>
-        }
-      />
+      <HamburgerMenu />
       
       <h1 className="text-3xl sm:text-4xl font-extrabold text-emerald-700 mb-6 pt-15 text-center drop-shadow-sm">
         จัดการข้อมูลบริการ
@@ -797,6 +785,15 @@ export default function AllBookingsPage() {
                 </button>
               </>
             )}
+            <button
+              onClick={exportToExcel}
+              disabled={loading}
+              className="h-10 px-4 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 transition text-sm flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+              title="ส่งออกข้อมูลตามตัวกรองปัจจุบันเป็น Excel"
+            >
+              {exporting ? <ImSpinner2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+              Export Excel
+            </button>
             <button 
               onClick={() => {
                 setFilterName(""); 

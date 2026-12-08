@@ -537,21 +537,25 @@ export default function HerbRoomPage() {
               </button>
             </div>
 
-            {/* summary cards: วันนี้ / เดือนนี้ / ทั้งหมด */}
+            {/* summary cards: วันนี้ / เดือนนี้ / ทั้งหมด — สีต่างกันชัดเจน */}
             {summary && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
                 {([
-                  { label: "วันนี้", d: summary.today },
-                  { label: "เดือนนี้", d: summary.month },
-                  { label: "ทั้งหมด", d: summary.all },
+                  { label: "วันนี้", d: summary.today, icon: <Clock className="w-5 h-5" />, card: "bg-gradient-to-br from-emerald-500 to-teal-600", chip: "bg-white/20 text-white" },
+                  { label: "เดือนนี้", d: summary.month, icon: <BarChart3 className="w-5 h-5" />, card: "bg-gradient-to-br from-blue-500 to-indigo-600", chip: "bg-white/20 text-white" },
+                  { label: "ทั้งหมด", d: summary.all, icon: <Leaf className="w-5 h-5" />, card: "bg-gradient-to-br from-violet-500 to-purple-600", chip: "bg-white/20 text-white" },
                 ]).map(c => (
-                  <div key={c.label} className="bg-white rounded-xl shadow p-4">
-                    <div className="text-xs text-gray-500 font-semibold">{c.label}</div>
-                    <div className="flex items-baseline gap-3 mt-1">
-                      <span className="text-2xl font-bold text-emerald-700">{c.d.sessions}</span>
-                      <span className="text-xs text-gray-500">ผู้รับบริการ</span>
+                  <div key={c.label} className={`${c.card} rounded-2xl shadow-lg p-4 text-white relative overflow-hidden`}>
+                    <div className="absolute -right-3 -bottom-3 opacity-15">{c.icon}</div>
+                    <div className="flex items-center justify-between relative">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${c.chip}`}>{c.label}</span>
+                      <span className="opacity-80">{c.icon}</span>
                     </div>
-                    <div className="text-sm text-gray-600 mt-0.5">{c.d.rounds} รอบ</div>
+                    <div className="flex items-baseline gap-2 mt-2 relative">
+                      <span className="text-3xl font-black tracking-tight">{c.d.sessions}</span>
+                      <span className="text-xs font-semibold text-white/80">ผู้รับบริการ</span>
+                    </div>
+                    <div className="text-sm font-medium text-white/85 mt-0.5 relative">{c.d.rounds} รอบการให้บริการ</div>
                   </div>
                 ))}
               </div>

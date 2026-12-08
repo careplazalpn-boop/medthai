@@ -21,7 +21,7 @@ import {
   BarChart3,
   FileSignature,
   Check,
-  X,
+  X as XIcon,
   CheckCheck,
   CircleX,
 } from "lucide-react";
@@ -450,7 +450,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                       <span className="text-xs font-bold text-gray-500 w-5 pt-1 shrink-0">{i + 1}.</span>
                       <span className="flex-1 text-sm text-gray-700 pt-1">{q}</span>
                       <div className="flex gap-1.5 shrink-0">
-                        {([["yes", Check, "bg-red-500", "hover:bg-red-600"], ["no", X, "bg-emerald-600", "hover:bg-emerald-700"]] as const).map(([v, Icon, activeCls, hoverCls]) => {
+                        {([["yes", Check, "bg-red-500", "hover:bg-red-600"], ["no", XIcon, "bg-emerald-600", "hover:bg-emerald-700"]] as const).map(([v, Icon, activeCls, hoverCls]) => {
                           const active = answers[i] === v;
                           return (
                             <button key={v} type="button" title={v === "yes" ? "ใช่ (กดซ้ำเพื่อล้าง)" : "ไม่ใช่ (กดซ้ำเพื่อล้าง)"}

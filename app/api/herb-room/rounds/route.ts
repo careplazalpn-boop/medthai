@@ -5,7 +5,7 @@ import pool from "../../dbconnection/db";
  * POST /api/herb-room/rounds
  * body: { round_id: number, action: "enter" | "finish" | "cancel" }
  *   หรือ { action: "add_rounds", session_id: number, rounds: [{planned_in, planned_out}] }
- *   หรือ { round_id, action: "delete" } — ลบรอบที่ยังไม่เริ่ม (scheduled เท่านั้น)
+ *   หรือ { round_id, action: "delete" } — ลบรอบ scheduled/finished (เฉพาะวันนี้) หรือ cancelled (ทุกวันที่)
  *
  * enter  : admin ยืนยันผู้ป่วยเข้ารับบริการ → status='in_service', actual_in_at=now(TH)
  * finish : admin ยืนยันสิ้นสุดบริการรอบนั้น → status='finished', actual_out_at=now(TH)
@@ -148,16 +148,16 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, message: "บริการนี้ถูกยกเลิกแล้ว" }, { status: 409 });
       }
 
-      // ✅ ลบรอบ: เฉพาะรอบ scheduled (ยังไม่เข้าใช้บริการ) ของวันนี้ — ลบจริงออกจาก DB
+      // ✅ ลบรอบ: scheduled/finished เฉพาะของวันนี้ — cancelled ลบได้ทุกวันที่ (เป็นแค่รายการยกเลิก)
+      // in_service ต้องจบ/ยกเลิกก่อนเสมอ
       if (action === "delete") {
-        if (String(round.service_date) < todayTH()) {
+        if (round.status === "in_service") {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "ลบได้เฉพาะรอบที่เสร็จแล้ว ยังไม่เริ่ม หรือถูกยกเลิกแล้ว" }, { status: 409 });
+        }
+        if (round.status !== "cancelled" && String(round.service_date) < todayTH()) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "ไม่สามารถลบรอบย้อนหลังได้" }, { status: 400 });
-        }
-        // ลบได้เฉพาะรอบที่จบแล้วหรือยังไม่เริ่ม — in_service ต้องจบ/ยกเลิกก่อน
-        if (round.status === "in_service" || round.status === "cancelled") {
-          await conn.rollback();
-          return NextResponse.json({ success: false, message: "ลบได้เฉพาะรอบที่เสร็จแล้วหรือยังไม่เริ่มให้บริการ" }, { status: 409 });
         }
         await conn.query(`DELETE FROM herb_room_rounds WHERE id=?`, [roundId]);
         const [cntRows]: any = await conn.query(

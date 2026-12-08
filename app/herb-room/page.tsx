@@ -706,8 +706,10 @@ export default function HerbRoomPage() {
                                     ยกเลิกรอบ
                                   </button>
                                 )}
-                                {(r.status === "scheduled" || r.status === "finished") &&
-                                 (s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
+                                {(s.status === "active" || s.status === "completed") && (
+                                  r.status === "cancelled" ||
+                                  ((r.status === "scheduled" || r.status === "finished") && s.service_date >= todayTH())
+                                ) && (
                                   <button
                                     onClick={() => roundAction(r.id, "delete")}
                                     disabled={busyRound === r.id}

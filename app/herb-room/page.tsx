@@ -1100,14 +1100,24 @@ export default function HerbRoomPage() {
                               ลบข้อมูล
                             </button>
                           )}
-                          <button
-                            onClick={() => setAssessFor(s)}
-                            className="px-3 py-1.5 border border-teal-500 text-teal-700 rounded-lg text-xs font-semibold hover:bg-teal-50 flex items-center gap-1"
-                            title="แบบประเมินก่อน/หลังบริการ"
-                          >
-                            <FileSignature className="w-3.5 h-3.5" />
-                            ประเมิน {s.assessment_count || 0}/4
-                          </button>
+                          {(() => {
+                            // ระดับสีตามความคืบหน้าแบบประเมิน 0→4 (เทา → เขียวมรกตเข้ม = ครบ)
+                            const ac = ["border-gray-300 text-gray-500 hover:bg-gray-50",
+                              "border-emerald-200 text-emerald-600 bg-emerald-50 hover:bg-emerald-100",
+                              "border-emerald-300 text-emerald-700 bg-emerald-100 hover:bg-emerald-200/60",
+                              "border-emerald-500 text-emerald-800 bg-emerald-200/70 hover:bg-emerald-300/50",
+                              "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700"][Math.min(s.assessment_count || 0, 4)];
+                            return (
+                              <button
+                                onClick={() => setAssessFor(s)}
+                                className={`px-3 py-1.5 border rounded-lg text-xs font-semibold flex items-center gap-1 ${ac}`}
+                                title="แบบประเมินก่อน/หลังบริการ"
+                              >
+                                <FileSignature className="w-3.5 h-3.5" />
+                                ประเมิน {s.assessment_count || 0}/4
+                              </button>
+                            );
+                          })()}
                           {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                             <>
                               <button

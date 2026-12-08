@@ -1102,7 +1102,7 @@ export default function HerbRoomPage() {
                           )}
                           {(() => {
                             // ระดับสีตามความคืบหน้าแบบประเมิน 0→4 (เทา → เขียวมรกตเข้ม = ครบ)
-                            const ac = ["border-gray-300 text-gray-500 hover:bg-gray-50",
+                            const ac = ["border-amber-400 text-amber-700 bg-amber-50 hover:bg-amber-100",
                               "border-emerald-200 text-emerald-600 bg-emerald-50 hover:bg-emerald-100",
                               "border-emerald-300 text-emerald-700 bg-emerald-100 hover:bg-emerald-200/60",
                               "border-emerald-500 text-emerald-800 bg-emerald-200/70 hover:bg-emerald-300/50",

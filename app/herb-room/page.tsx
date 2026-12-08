@@ -27,6 +27,7 @@ import {
   Eraser,
   Maximize2,
   Minimize2,
+  RotateCw,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -165,6 +166,7 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
   const dirty = useRef(false);
   const [hasInk, setHasInk] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [rotated, setRotated] = useState(false); // หมุน UI 90° เองสำหรับเครื่องที่ lock แนวนอนไม่ได้ (iOS)
 
   // ปรับขนาด canvas ตาม container — คงลายเซ็นเดิมไว้ตอน resize (ย่อ/ขยาย/เต็มจอ)
   const fit = () => {
@@ -190,13 +192,13 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
 
   useEffect(() => {
     fit();
-    const t1 = setTimeout(fit, 60);
-    const t2 = setTimeout(fit, 300); // รอ animation/class apply
-    const onResize = () => fit();
-    window.addEventListener("resize", onResize);
-    return () => { clearTimeout(t1); clearTimeout(t2); window.removeEventListener("resize", onResize); };
+    // ResizeObserver ปรับขนาด canvas ทุกครั้งที่ layout เปลี่ยน (ย่อ/ขยาย/หมุนจอ/address bar) — ลายเซ็นไม่ผิดสัดส่วน
+    const ro = new ResizeObserver(() => fit());
+    if (ref.current) ro.observe(ref.current);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expanded]);
+  }, [expanded, rotated]);
 
   const pos = (e: React.PointerEvent) => {
     const c = ref.current!;
@@ -246,14 +248,24 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
 
   // canvas อยู่ตำแหน่งเดิมใน tree เสมอ — toggle expanded แค่เปลี่ยน className ไม่ remount ลายเซ็นไม่หาย
   return (
-    <div className={expanded ? "fixed inset-0 z-[950] bg-white flex flex-col" : ""}>
+    <div
+      className={expanded ? "fixed z-[950] bg-white flex flex-col" : ""}
+      style={expanded ? (rotated
+        ? { top: "50%", left: "50%", width: "100vh", height: "100vw", transform: "translate(-50%, -50%) rotate(90deg)" }
+        : { inset: 0 }) : undefined}
+    >
       {expanded ? (
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gray-50">
           <div className="text-sm font-bold text-gray-700">{label} — เซ็นชื่อเต็มหน้าจอ</div>
           <div className="flex items-center gap-3">
             {clearBtn}
+            <button type="button" onClick={() => setRotated(r => !r)} title="หมุนจอ 90°"
+              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-bold border ${rotated ? "bg-amber-500 border-amber-500 text-white" : "bg-white border-gray-300 text-gray-700 hover:bg-gray-100"}`}>
+              <RotateCw className="w-4 h-4" /> หมุนจอ
+            </button>
             <button type="button" onClick={() => {
               setExpanded(false);
+              setRotated(false);
               try { (screen.orientation as any)?.unlock?.(); } catch {}
             }}
               className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-bold hover:bg-emerald-700">

@@ -241,7 +241,9 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
           </div>
         )}
       </div>
-      <button type="button" onClick={clear} className="mt-1 text-xs text-red-500 hover:text-red-700 font-semibold">ล้างลายเซ็น</button>
+      <button type="button" onClick={clear} className="mt-1 inline-flex items-center gap-1 text-xs text-red-500 hover:text-red-700 font-semibold">
+        <Eraser className="w-3.5 h-3.5" /> ล้างลายเซ็น (กรณีเซ็นผิด)
+      </button>
     </div>
   );
 }

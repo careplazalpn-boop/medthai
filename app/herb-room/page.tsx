@@ -585,6 +585,11 @@ export default function HerbRoomPage() {
                           <div className="font-bold text-gray-800 flex items-center gap-2">
                             <UserCheck className="w-4 h-4 text-emerald-600" />
                             {s.patient_name}
+                            {s.rounds.some(r => r.alert === "due_out") && (
+                              <span className="relative inline-flex items-center justify-center w-6 h-6 rounded-full bg-red-600 text-white animate-pulse" title="มีรอบครบเวลาแล้ว">
+                                <BellRing className="w-3.5 h-3.5" />
+                              </span>
+                            )}
                           </div>
                           <div className="text-xs text-gray-500 mt-0.5">
                             HN: {s.hn || "-"} {s.id_card_number ? `· บัตร: ${s.id_card_number}` : ""} {s.phone ? `· ${s.phone}` : ""}
@@ -664,6 +669,11 @@ export default function HerbRoomPage() {
                                 <div className="text-xs text-gray-500">ออก {r.actual_out}</div>
                               )}
                               <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${rb.cls}`}>{rb.text}</span>
+                              {r.alert === "due_out" && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white animate-pulse shadow-sm">
+                                  <BellRing className="w-3.5 h-3.5" /> ครบเวลาแล้ว
+                                </span>
+                              )}
 
                               <div className="ml-auto flex gap-2">
                                 {r.status === "scheduled" && (

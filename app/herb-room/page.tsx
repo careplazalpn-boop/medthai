@@ -424,6 +424,39 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
             </div>
           ) : null}
 
+          {/* สรุปสถิติ: นับจำนวน "ใช่" ของแต่ละข้อย่อยตามการประเมินที่มี */}
+          {list.length > 0 && !viewing && (() => {
+            const denom = list.length;
+            const stats = ASSESS_QUESTIONS.map((q, qi) => ({
+              q, qi,
+              yes: list.reduce((n, a) => n + (parsedAnswers(a)[qi] === "yes" ? 1 : 0), 0),
+            }));
+            const totalYes = stats.reduce((n, s) => n + s.yes, 0);
+            return (
+              <div className="mb-4 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="text-xs font-extrabold text-slate-700">สรุปสถิติการประเมิน</div>
+                  <div className="text-xs text-slate-500">ประเมินแล้ว {denom}/4 ครั้ง · พบอาการเสี่ยงรวม {totalYes} ครั้ง</div>
+                </div>
+                <div className="space-y-1.5">
+                  {stats.map(s => (
+                    <div key={s.qi} className="flex items-center gap-2 text-[11px]">
+                      <span className="w-4 text-slate-400 font-bold shrink-0">{s.qi + 1}</span>
+                      <span className="flex-1 text-slate-600 leading-tight">{s.q}</span>
+                      <div className="w-20 sm:w-28 h-2 bg-slate-200 rounded-full overflow-hidden shrink-0">
+                        <div className={`h-full rounded-full ${s.yes > 0 ? "bg-red-500" : "bg-emerald-400"}`}
+                          style={{ width: `${(s.yes / denom) * 100}%` }} />
+                      </div>
+                      <span className={`w-10 text-right font-bold shrink-0 ${s.yes > 0 ? "text-red-600" : "text-emerald-600"}`}>
+                        {s.yes}/{denom}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
+
           {viewing ? (
             /* ---- ดูย้อนหลัง (readonly) ---- */
             <div>

@@ -39,12 +39,11 @@ export async function GET(req: NextRequest) {
   try {
     const [sessionRows, roundRows]: any = await Promise.all([
       pool.query(
-        `SELECT s.id, DATE_FORMAT(s.service_date, '%Y-%m-%d') AS service_date, s.hn, s.patient_name, s.id_card_number, s.phone,
-                s.total_rounds, s.status, s.created_by, s.created_at,
-                (SELECT COUNT(*) FROM herb_room_assessments a WHERE a.session_id = s.id) AS assessment_count
+        `SELECT id, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, hn, patient_name, id_card_number, phone,
+                total_rounds, status, created_by, created_at
          FROM herb_room_sessions s
-         WHERE s.service_date = ?
-         ORDER BY s.created_at DESC`,
+         WHERE service_date = ?
+         ORDER BY created_at DESC`,
         [serviceDate]
       ),
       pool.query(
@@ -85,6 +84,20 @@ export async function GET(req: NextRequest) {
       roundsBySession.set(r.session_id, list);
     }
 
+    // นับแบบประเมินแยก query — ถ้ายังไม่ได้รัน herb-room-assessment.sql จะนับเป็น 0 แทนที่จะทำทั้งหน้า error
+    const assessCountBySession = new Map<number, number>();
+    try {
+      const [aRows]: any = await pool.query(
+        `SELECT session_id, COUNT(*) AS c FROM herb_room_assessments
+         WHERE session_id IN (${sessionRows[0]?.length ? sessionRows[0].map(() => "?").join(",") : "NULL"})
+         GROUP BY session_id`,
+        (sessionRows[0] || []).map((s: any) => s.id)
+      );
+      for (const r of aRows || []) assessCountBySession.set(Number(r.session_id), Number(r.c));
+    } catch (e: any) {
+      if (e?.code !== "ER_NO_SUCH_TABLE") throw e;
+    }
+
     const sessions = (sessionRows[0] || []).map((s: any) => ({
       id: s.id,
       service_date: s.service_date,
@@ -96,7 +109,7 @@ export async function GET(req: NextRequest) {
       status: s.status,
       created_by: s.created_by || "",
       created_at: s.created_at,
-      assessment_count: Number(s.assessment_count || 0),
+      assessment_count: assessCountBySession.get(Number(s.id)) || 0,
       rounds: roundsBySession.get(s.id) || [],
     }));
 

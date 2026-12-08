@@ -1040,7 +1040,7 @@ export default function HerbRoomPage() {
                       {addRoundFor === s.id && (() => {
                         // ต้องประเมินก่อนเพิ่มรอบ: รอบ 1-3 ใช้ประเมินครั้งที่ 1-3 ตามลำดับ (server บังคับอีกชั้น)
                         const needAssess = Math.min(s.rounds.length + 1, 3);
-                        const lackAssess = (s.assessment_count || 0) < needAssess;
+                        const lackAssess = false && (s.assessment_count || 0) < needAssess; // ⚠️ ชั่วคราว: ไม่บังคับประเมินก่อนเพิ่มรอบ (ทดสอบ)
                         return (
                         <div className="px-4 py-3 bg-emerald-50 border-y border-emerald-100 flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-emerald-800">เพิ่มรอบใหม่ (เริ่มตอนนี้):</span>

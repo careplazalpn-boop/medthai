@@ -95,8 +95,8 @@ export async function POST(req: NextRequest) {
         }
         let roundNo = Number(cntRows[0]?.max_no || 0) + 1;
 
-        // ✅ ต้องผ่านแบบประเมินก่อนเพิ่มรอบ: รอบที่ 1-3 ต้องมีประเมินครบตามลำดับ
-        //    (รอบ 4+ ต้องมีอย่างน้อย 3 ครั้ง — ครั้งที่ 4 คือประเมินหลังจบทั้งหมด)
+        // ⚠️ ชั่วคราว: ปลดล็อกเงื่อนไขแบบประเมินสำหรับการทดสอบ — เปิดใช้โดยเปลี่ยน ENFORCE_ASSESSMENT = true
+        const ENFORCE_ASSESSMENT = false;
         const requiredAssess = Math.min(roundNo, 3);
         let assessCount = 0;
         try {
@@ -108,7 +108,7 @@ export async function POST(req: NextRequest) {
         } catch (e: any) {
           if (e?.code !== "ER_NO_SUCH_TABLE") throw e; // ยังไม่รัน assessment SQL → นับเป็น 0 (บล็อกการเพิ่มรอบ)
         }
-        if (assessCount < requiredAssess) {
+        if (ENFORCE_ASSESSMENT && assessCount < requiredAssess) {
           await conn.rollback();
           return NextResponse.json(
             { success: false, message: `ต้องบันทึกแบบประเมินให้ครบก่อนเพิ่มรอบ (ประเมินแล้ว ${assessCount}/${requiredAssess} ครั้ง)` },

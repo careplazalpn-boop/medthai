@@ -385,9 +385,11 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                   <div><div className="text-xs font-bold text-teal-700 mb-1">ลายเซ็นผู้รับบริการ (ผู้ป่วย/คนไข้)</div>
-                    {viewing.patient_signature ? <img src={viewing.patient_signature} className="h-24 bg-white border border-teal-200 rounded-lg" alt="patient sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}</div>
+                    {viewing.patient_signature ? <img src={viewing.patient_signature} className="h-24 bg-white border border-teal-200 rounded-lg" alt="patient sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}
+                    <div className="text-xs text-teal-700 font-semibold mt-1">ลงชื่อ: {viewing.patient_name}</div></div>
                   <div><div className="text-xs font-bold text-indigo-700 mb-1">ลายเซ็นแพทย์ผู้ประเมิน (ผู้ให้บริการ){viewing.provider_name ? ` — ${viewing.provider_name}` : ""}</div>
-                    {viewing.provider_signature ? <img src={viewing.provider_signature} className="h-24 bg-white border border-indigo-200 rounded-lg" alt="provider sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}</div>
+                    {viewing.provider_signature ? <img src={viewing.provider_signature} className="h-24 bg-white border border-indigo-200 rounded-lg" alt="provider sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}
+                    <div className="text-xs text-indigo-700 font-semibold mt-1">ลงชื่อ: {viewing.provider_name || "-"}</div></div>
                 </div>
                 <div className="text-xs text-gray-400">บันทึกโดย {viewing.created_by || "-"} · {viewing.created_at}</div>
               </div>
@@ -483,9 +485,11 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="rounded-xl border-2 border-teal-200 bg-teal-50/40 p-1">
                     <SignaturePad key={`p${sigKey}`} label="ลายเซ็นผู้รับบริการ (ผู้ป่วย/คนไข้)" onChange={setPatientSig} />
+                    <div className="text-center text-xs text-teal-700 font-semibold pb-1">ลงชื่อ: {session.patient_name}</div>
                   </div>
                   <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/40 p-1">
                     <SignaturePad key={`s${sigKey}`} label="ลายเซ็นแพทย์ผู้ประเมิน (ผู้ให้บริการ)" onChange={setProviderSig} />
+                    <div className="text-center text-xs text-indigo-700 font-semibold pb-1">ลงชื่อ: {providerName || "— เลือกชื่อแพทย์ด้านบน —"}</div>
                   </div>
                 </div>
               </div>

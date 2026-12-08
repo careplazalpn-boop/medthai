@@ -20,6 +20,12 @@ export async function GET(req: NextRequest) {
   const to = DATE_RE.test(sp.get("to") || "") ? sp.get("to")! : today;
   const page = Math.max(1, parseInt(sp.get("page") || "1", 10) || 1);
   const isExport = sp.get("export") === "true";
+  const q = (sp.get("q") || "").trim().slice(0, 100);
+  const like = `%${q}%`;
+  const qFilter = q
+    ? `AND (s.patient_name LIKE ? OR s.hn LIKE ? OR s.id_card_number LIKE ?)`
+    : "";
+  const qParams = q ? [like, like, like] : [];
   const limit = isExport
     ? 10000
     : [10, 20, 50, 100].includes(parseInt(sp.get("limit") || "20", 10))
@@ -28,7 +34,7 @@ export async function GET(req: NextRequest) {
 
   try {
     // summary: จำนวนเซสชัน / รอบ / เพศ ในช่วง
-    const [sumRows, sexRows, listRows, countRows]: any = await Promise.all([
+    const [sumRows, sexRows, listRows, countRows, topRows]: any = await Promise.all([
       pool.query(
         `SELECT COUNT(*) AS sessions,
                 (SELECT COUNT(*) FROM herb_room_rounds r
@@ -60,14 +66,27 @@ export async function GET(req: NextRequest) {
                 (SELECT COUNT(*) FROM herb_room_rounds r WHERE r.session_id=s.id) AS rounds_count
          FROM herb_room_sessions s
          LEFT JOIN med_user u ON u.hn = CONVERT(s.hn USING tis620)
-         WHERE s.service_date BETWEEN ? AND ?
+         WHERE s.service_date BETWEEN ? AND ? ${qFilter}
          ORDER BY s.service_date DESC, s.created_at DESC
          LIMIT ? OFFSET ?`,
-        [from, to, limit, offset]
+        [from, to, ...qParams, limit, offset]
       ),
       pool.query(
-        `SELECT COUNT(*) AS c FROM herb_room_sessions WHERE service_date BETWEEN ? AND ?`,
-        [from, to]
+        `SELECT COUNT(*) AS c FROM herb_room_sessions s WHERE s.service_date BETWEEN ? AND ? ${qFilter}`,
+        [from, to, ...qParams]
+      ),
+      // top 10 ผู้รับบริการ: จำนวนครั้ง (เซสชัน) / จำนวนรอบ ในช่วงเวลาที่เลือก
+      pool.query(
+        `SELECT s.patient_name, s.hn,
+                COUNT(*) AS visits,
+                COALESCE(SUM(s.total_rounds),0) AS rounds,
+                COUNT(DISTINCT s.service_date) AS service_days
+         FROM herb_room_sessions s
+         WHERE s.service_date BETWEEN ? AND ? ${qFilter}
+         GROUP BY s.patient_name, s.hn
+         ORDER BY visits DESC, rounds DESC, service_days DESC
+         LIMIT 10`,
+        [from, to, ...qParams]
       ),
     ]);
 
@@ -113,7 +132,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      from, to, page, limit,
+      from, to, page, limit, q,
       total: Number(countRows[0]?.[0]?.c || 0),
       totalPages: Math.max(1, Math.ceil(Number(countRows[0]?.[0]?.c || 0) / limit)),
       summary: {
@@ -122,6 +141,7 @@ export async function GET(req: NextRequest) {
         sex: sexMap,
       },
       sessions: pageSessions.map((r: any) => ({ ...r, rounds: roundsBySession.get(r.id) || [] })),
+      top: topRows[0] || [],
     });
   } catch (error: any) {
     console.error("herb-room report error:", { code: error?.code, message: error?.sqlMessage || error?.message });

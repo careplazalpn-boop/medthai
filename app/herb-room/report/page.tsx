@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Leaf, ChevronLeft, ChevronRight, Loader2, Download } from "lucide-react";
+import { Leaf, ChevronLeft, ChevronRight, Loader2, Download, Search, Trophy } from "lucide-react";
 import * as XLSX from "xlsx";
 import { saveAs } from "file-saver";
 import { useAuth } from "@/context/AuthContext";
@@ -30,6 +30,7 @@ export default function HerbRoomReportPage() {
   const [to, setTo] = useState(today);
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
+  const [q, setQ] = useState("");
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,7 +40,7 @@ export default function HerbRoomReportPage() {
   const exportToExcel = async () => {
     setExporting(true);
     try {
-      const res = await fetch(`/api/herb-room/report?from=${from}&to=${to}&export=true`);
+      const res = await fetch(`/api/herb-room/report?from=${from}&to=${to}&export=true${q ? `&q=${encodeURIComponent(q)}` : ""}`);
       const d = await res.json();
       if (!d?.success || !d.sessions?.length) { alert("ไม่มีข้อมูลให้ export"); return; }
       const sexLabel = (sx: string) =>
@@ -75,13 +76,13 @@ export default function HerbRoomReportPage() {
   const fetchReport = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`/api/herb-room/report?from=${from}&to=${to}&page=${page}&limit=${limit}`);
+      const res = await fetch(`/api/herb-room/report?from=${from}&to=${to}&page=${page}&limit=${limit}${q ? `&q=${encodeURIComponent(q)}` : ""}`);
       const d = await res.json();
       if (d?.success) { setData(d); setError(""); }
       else setError(d?.message || "โหลดข้อมูลไม่สำเร็จ");
     } catch { setError("เกิดข้อผิดพลาดในการเชื่อมต่อ"); }
     finally { setLoading(false); }
-  }, [from, to, page, limit]);
+  }, [from, to, page, limit, q]);
 
   useEffect(() => { if (isAdmin) fetchReport(); }, [isAdmin, fetchReport]);
 
@@ -121,6 +122,16 @@ export default function HerbRoomReportPage() {
               className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
           </label>
           <button onClick={fetchReport} className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700">แสดงรายงาน</button>
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+            <input
+              type="text"
+              value={q}
+              onChange={e => { setQ(e.target.value); setPage(1); }}
+              placeholder="ค้นหาผู้รับบริการ (ชื่อ / HN / เลขบัตร)"
+              className="border border-gray-300 rounded-lg pl-8 pr-3 py-1.5 text-sm w-64"
+            />
+          </div>
           <button onClick={exportToExcel} disabled={exporting}
             className="px-4 py-1.5 bg-white border border-emerald-500 text-emerald-700 rounded-lg text-sm font-semibold hover:bg-emerald-50 flex items-center gap-1 disabled:opacity-50">
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />} Excel
@@ -140,6 +151,33 @@ export default function HerbRoomReportPage() {
             <div className="bg-white rounded-xl shadow p-4"><div className="text-xs text-gray-500">จำนวนรอบ</div><div className="text-2xl font-bold text-blue-700">{s.rounds}</div></div>
             <div className="bg-white rounded-xl shadow p-4"><div className="text-xs text-gray-500">ชาย / หญิง</div><div className="text-lg font-bold text-gray-800">{s.sex.male} / {s.sex.female}</div></div>
             <div className="bg-white rounded-xl shadow p-4"><div className="text-xs text-gray-500">ไม่ระบุเพศ</div><div className="text-2xl font-bold text-gray-500">{s.sex.unknown}</div></div>
+          </div>
+        )}
+
+        {/* top 10 ผู้รับบริการ */}
+        {data?.top?.length > 0 && (
+          <div className="bg-white rounded-xl shadow p-4 mb-4">
+            <div className="flex items-center gap-2 mb-3">
+              <Trophy className="w-5 h-5 text-amber-500" />
+              <h2 className="font-bold text-gray-800">ผู้รับบริการสูงสุด 10 อันดับ ({formatThaiDate(from)} – {formatThaiDate(to)})</h2>
+            </div>
+            <div className="divide-y">
+              {data.top.map((t: any, i: number) => (
+                <div key={`${t.patient_name}-${t.hn}-${i}`} className="py-2 flex items-center gap-3 text-sm">
+                  <span className={`w-7 h-7 flex items-center justify-center rounded-full text-xs font-extrabold shrink-0 ${
+                    i === 0 ? "bg-amber-400 text-white" : i === 1 ? "bg-gray-300 text-white" : i === 2 ? "bg-amber-700 text-white" : "bg-gray-100 text-gray-600"
+                  }`}>{i + 1}</span>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-gray-800 truncate">{t.patient_name}</div>
+                    <div className="text-xs text-gray-500">HN: {t.hn || "-"} · {t.service_days} วันที่เข้ารับ</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-emerald-700">{t.visits} ครั้ง</div>
+                    <div className="text-xs text-gray-500">{t.rounds} รอบ</div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

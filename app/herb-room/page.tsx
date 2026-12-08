@@ -325,6 +325,8 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
   const [bpBefore, setBpBefore] = useState("");
   const [bpAfter, setBpAfter] = useState("");
   const [answers, setAnswers] = useState<string[]>(Array(9).fill(""));
+  const [opinion, setOpinion] = useState("");       // ความเห็นแพทย์: ใช้บริการอบไอน้ำได้ไหม (เฉพาะประเมินครั้งที่ 1)
+  const [opinionNote, setOpinionNote] = useState("");
   const [providerName, setProviderName] = useState("");
   const [patientSig, setPatientSig] = useState<string | null>(null);
   const [providerSig, setProviderSig] = useState<string | null>(null);
@@ -371,7 +373,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
           chronic_disease: chronic,
           bp_before: bpBefore,
           bp_after: bpAfter,
-          answers,
+          answers: [...answers, opinion, opinionNote],
           patient_signature: patientSig,
           provider_signature: providerSig,
           provider_name: providerName || prevSigned?.provider_name || "",
@@ -383,6 +385,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
         setMsg(`บันทึกแบบประเมินครั้งที่ ${d.seq} เรียบร้อย`);
         setComplaint(""); setTemp(""); setChronic(""); setBpBefore(""); setBpAfter("");
         setAnswers(Array(9).fill("")); setProviderName(""); setPatientSig(null); setProviderSig(null);
+        setOpinion(""); setOpinionNote("");
         setSigKey(k => k + 1);
         await load();
         onSaved();
@@ -485,6 +488,20 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                     );
                   })}
                 </div>
+                {(() => {
+                  const ov = parsedAnswers(viewing)[9];
+                  const note = parsedAnswers(viewing)[10];
+                  if (!ov && !note) return null;
+                  return (
+                    <div className="mt-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs">
+                      <span className="font-extrabold text-amber-800">ความเห็นของแพทย์แผนไทย — สามารถใช้บริการอบไอน้ำได้หรือไม่: </span>
+                      <span className={`font-bold ${ov === "yes" ? "text-emerald-700" : ov === "no" ? "text-red-600" : "text-gray-500"}`}>
+                        {ov === "yes" ? "ใช้บริการได้" : ov === "no" ? "ใช้บริการไม่ได้" : "ไม่ระบุ"}
+                      </span>
+                      {note ? <div className="text-gray-600 mt-1">ความเห็น: {note}</div> : null}
+                    </div>
+                  );
+                })()}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
                   <div><div className="text-xs font-bold text-teal-700 mb-1">ลายเซ็นผู้รับบริการ (ผู้ป่วย/คนไข้)</div>
                     {viewing.patient_signature ? <img src={viewing.patient_signature} className="h-24 bg-white border border-teal-200 rounded-lg" alt="patient sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}
@@ -572,6 +589,29 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                   ))}
                 </div>
               </div>
+
+              {/* ความเห็นแพทย์แผนไทย — เฉพาะการประเมินครั้งที่ 1 */}
+              {nextSeq === 1 && (
+                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
+                  <div className="text-sm font-extrabold text-amber-800 mb-2">ความเห็นของแพทย์แผนไทย</div>
+                  <div className="text-sm text-gray-700 mb-2">สามารถใช้บริการอบไอน้ำได้หรือไม่</div>
+                  <div className="flex gap-2 mb-2">
+                    {([["yes", "ใช้บริการได้", Check, "bg-red-500", "hover:bg-red-600"], ["no", "ใช้บริการไม่ได้", XIcon, "bg-emerald-600", "hover:bg-emerald-700"]] as const).map(([v, label, Icon, activeCls, hoverCls]) => {
+                      const active = opinion === v;
+                      return (
+                        <button key={v} type="button" title={label}
+                          onClick={() => setOpinion(active ? "" : v)}
+                          className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold transition ${active ? `${activeCls} text-white ring-2 ring-offset-1 ring-gray-400` : `bg-white border border-gray-300 text-gray-500 ${hoverCls} hover:text-white`}`}>
+                          <Icon className="w-4 h-4" /> {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input value={opinionNote} onChange={e => setOpinionNote(e.target.value)}
+                    placeholder="ความเห็นเพิ่มเติมของแพทย์ (ถ้ามี) เช่น เหตุผล/ข้อแนะนำ"
+                    className="w-full border border-amber-200 bg-white rounded-lg px-3 py-2 text-sm" />
+                </div>
+              )}
 
               {/* ส่วนที่ 3: ลายเซ็น — เซ็นครั้งเดียวใช้ได้ทุกการประเมิน */}
               <div>

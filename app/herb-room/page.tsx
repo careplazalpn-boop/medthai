@@ -252,7 +252,10 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
           <div className="text-sm font-bold text-gray-700">{label} — เซ็นชื่อเต็มหน้าจอ</div>
           <div className="flex items-center gap-3">
             {clearBtn}
-            <button type="button" onClick={() => setExpanded(false)}
+            <button type="button" onClick={() => {
+              setExpanded(false);
+              try { (screen.orientation as any)?.unlock?.(); } catch {}
+            }}
               className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-bold hover:bg-emerald-700">
               <Minimize2 className="w-4 h-4" /> ย่อกลับ
             </button>
@@ -261,7 +264,11 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
       ) : (
         <div className="text-xs font-bold text-gray-600 mb-1 flex items-center justify-between">
           <span>{label}</span>
-          <button type="button" onClick={() => setExpanded(true)} title="ขยายเต็มหน้าจอเพื่อเซ็นชื่อ"
+          <button type="button" onClick={() => {
+            setExpanded(true);
+            // ล็อกจอเป็นแนวนอนให้พื้นที่เซ็นชื่อกว้างขึ้น (รองรับ Android Chrome; iOS ไม่รองรับให้หมุนเอง)
+            try { (screen.orientation as any)?.lock?.("landscape")?.catch?.(() => {}); } catch {}
+          }} title="ขยายเต็มหน้าจอและหมุนเป็นแนวนอนเพื่อเซ็นชื่อ"
             className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold hover:text-emerald-800">
             <Maximize2 className="w-3.5 h-3.5" /> ขยายเต็มจอ
           </button>

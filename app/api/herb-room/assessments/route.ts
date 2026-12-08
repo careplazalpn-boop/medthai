@@ -40,15 +40,9 @@ export async function POST(req: NextRequest) {
     const answers = Array.isArray(body?.answers) ? body.answers.slice(0, 9).map((a: any) => (a === "yes" || a === "no" ? a : "")) : [];
     while (answers.length < 9) answers.push("");
 
-    const patientSig = String(body?.patient_signature || "");
-    const providerSig = String(body?.provider_signature || "");
-    const providerName = String(body?.provider_name || "").trim();
-    if (!patientSig.startsWith("data:image")) {
-      return NextResponse.json({ success: false, message: "กรุณาให้ผู้รับบริการลงลายมือชื่อก่อนบันทึก" }, { status: 400 });
-    }
-    if (!providerSig.startsWith("data:image") || !providerName) {
-      return NextResponse.json({ success: false, message: "กรุณาเลือกชื่อแพทย์/ผู้ให้บริการและลงลายมือชื่อก่อนบันทึก" }, { status: 400 });
-    }
+    let patientSig = String(body?.patient_signature || "");
+    let providerSig = String(body?.provider_signature || "");
+    let providerName = String(body?.provider_name || "").trim();
 
     const conn = await pool.getConnection();
     try {
@@ -63,6 +57,32 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
       }
       const session = sRows[0];
+
+      // ลายเซ็นเซ็นครั้งเดียวใช้ได้ทุกการประเมิน — ถ้าครั้งนี้ไม่ได้ส่งลายเซ็นมา ให้ใช้ของการประเมินล่าสุดที่เคยเซ็นแล้ว
+      if (!patientSig.startsWith("data:image") || !providerSig.startsWith("data:image")) {
+        const [prevRows]: any = await conn.query(
+          `SELECT patient_signature, provider_signature, provider_name
+           FROM herb_room_assessments
+           WHERE session_id=? AND patient_signature IS NOT NULL AND patient_signature != ''
+             AND provider_signature IS NOT NULL AND provider_signature != ''
+           ORDER BY seq DESC LIMIT 1`,
+          [sessionId]
+        );
+        const prev = prevRows?.[0];
+        if (prev) {
+          if (!patientSig.startsWith("data:image")) patientSig = String(prev.patient_signature || "");
+          if (!providerSig.startsWith("data:image")) providerSig = String(prev.provider_signature || "");
+          if (!providerName) providerName = String(prev.provider_name || "");
+        }
+      }
+      if (!patientSig.startsWith("data:image")) {
+        await conn.rollback();
+        return NextResponse.json({ success: false, message: "กรุณาให้ผู้รับบริการลงลายมือชื่อก่อนบันทึก" }, { status: 400 });
+      }
+      if (!providerSig.startsWith("data:image") || !providerName) {
+        await conn.rollback();
+        return NextResponse.json({ success: false, message: "กรุณาเลือกชื่อแพทย์/ผู้ให้บริการและลงลายมือชื่อก่อนบันทึก" }, { status: 400 });
+      }
 
       const [cntRows]: any = await conn.query(
         `SELECT COUNT(*) AS c, MAX(seq) AS max_seq FROM herb_room_assessments WHERE session_id=?`,

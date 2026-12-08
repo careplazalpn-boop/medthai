@@ -314,6 +314,8 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
 
   const nextSeq = Math.min(list.length + 1, 4);
   const canAdd = list.length < 4;
+  // ลายเซ็นเซ็นครั้งเดียวใช้ได้ทุกการประเมิน — ถ้ามีการประเมินก่อนหน้าที่เซ็นแล้ว ให้ใช้ลายเซ็นเดิม
+  const prevSigned = [...list].reverse().find(a => a.patient_signature && a.provider_signature) || null;
 
   const load = useCallback(async () => {
     try {
@@ -332,8 +334,10 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
   }, [load]);
 
   const save = async () => {
-    if (!patientSig) { setMsg("กรุณาให้ผู้รับบริการลงลายมือชื่อ"); return; }
-    if (!providerSig || !providerName) { setMsg("กรุณาเลือกชื่อแพทย์/ผู้ให้บริการและลงลายมือชื่อ"); return; }
+    if (!prevSigned) {
+      if (!patientSig) { setMsg("กรุณาให้ผู้รับบริการลงลายมือชื่อ"); return; }
+      if (!providerSig || !providerName) { setMsg("กรุณาเลือกชื่อแพทย์/ผู้ให้บริการและลงลายมือชื่อ"); return; }
+    }
     const unanswered = answers.filter(a => !a).length;
     if (unanswered > 0 && !confirm(`ยังมีคำถาม ${unanswered} ข้อที่ไม่ได้ตอบ — บันทึกต่อหรือไม่?`)) return;
     setSaving(true); setMsg("");
@@ -351,7 +355,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
           answers,
           patient_signature: patientSig,
           provider_signature: providerSig,
-          provider_name: providerName,
+          provider_name: providerName || prevSigned?.provider_name || "",
           created_by: user?.name || "",
         }),
       });
@@ -517,9 +521,29 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                 </div>
               </div>
 
-              {/* ส่วนที่ 3: ลายเซ็น */}
+              {/* ส่วนที่ 3: ลายเซ็น — เซ็นครั้งเดียวใช้ได้ทุกการประเมิน */}
               <div>
                 <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">การลงลายมือชื่อ</div>
+                {prevSigned ? (
+                  <div className="bg-teal-50 border border-teal-200 rounded-xl p-3">
+                    <div className="text-xs font-bold text-teal-800 mb-2">
+                      ใช้ลายเซ็นจากการประเมินครั้งที่ {prevSigned.seq} (เซ็นครั้งเดียวใช้ได้ทุกการประเมิน)
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <div className="text-xs font-bold text-teal-700 mb-1">ลายเซ็นผู้รับบริการ (ผู้ป่วย/คนไข้)</div>
+                        <img src={prevSigned.patient_signature} className="h-20 bg-white border border-teal-200 rounded-lg" alt="patient sig" />
+                        <div className="text-xs text-teal-700 font-semibold mt-1">ลงชื่อ: {prevSigned.patient_name}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs font-bold text-indigo-700 mb-1">ลายเซ็นแพทย์ผู้ประเมิน (ผู้ให้บริการ)</div>
+                        <img src={prevSigned.provider_signature} className="h-20 bg-white border border-indigo-200 rounded-lg" alt="provider sig" />
+                        <div className="text-xs text-indigo-700 font-semibold mt-1">ลงชื่อ: {prevSigned.provider_name || "-"}</div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                <>
                 <div className="mb-3">
                   <label className="block text-xs font-semibold text-gray-500 mb-1">เลือกแพทย์แผนไทยประยุกต์ (ผู้ประเมิน)</label>
                   <select value={providerName} onChange={e => {
@@ -551,6 +575,8 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                     )}
                   </div>
                 </div>
+                </>
+                )}
               </div>
 
               {msg && <div className="text-sm font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{msg}</div>}

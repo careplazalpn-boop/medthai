@@ -275,7 +275,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
   useEffect(() => {
     load();
     fetch("/api/med-staff").then(r => r.json()).then(d => {
-      if (d?.success) setStaff((d.staff || []).map((s: any) => ({ id: s.id, name: s.name })));
+      if (d?.success) setStaff((d.staff || []).filter((s: any) => Number(s.role_id) === 0).map((s: any) => ({ id: s.id, name: s.name })));
     }).catch(() => {});
   }, [load]);
 
@@ -453,7 +453,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
               <div>
                 <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">การลงลายมือชื่อ</div>
                 <div className="mb-3">
-                  <label className="block text-xs font-semibold text-gray-500 mb-1">เลือกชื่อแพทย์/ผู้ให้บริการ</label>
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">เลือกแพทย์แผนไทยประยุกต์ (ผู้ประเมิน)</label>
                   <select value={providerName} onChange={e => setProviderName(e.target.value)}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white">
                     <option value="">-- เลือกชื่อ --</option>

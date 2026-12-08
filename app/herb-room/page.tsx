@@ -259,6 +259,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
   const [providerName, setProviderName] = useState("");
   const [patientSig, setPatientSig] = useState<string | null>(null);
   const [providerSig, setProviderSig] = useState<string | null>(null);
+  const [sigKey, setSigKey] = useState(0); // เปลี่ยนค่า = reset canvas ลายเซ็นหลังบันทึก
 
   const nextSeq = Math.min(list.length + 1, 4);
   const canAdd = list.length < 4;
@@ -308,6 +309,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
         setMsg(`บันทึกแบบประเมินครั้งที่ ${d.seq} เรียบร้อย`);
         setComplaint(""); setTemp(""); setChronic(""); setBpBefore(""); setBpAfter("");
         setAnswers(Array(9).fill("")); setProviderName(""); setPatientSig(null); setProviderSig(null);
+        setSigKey(k => k + 1);
         await load();
         onSaved();
       } else setMsg(d?.message || "บันทึกไม่สำเร็จ");
@@ -429,7 +431,15 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
 
               {/* ส่วนที่ 2: คำถามประเมินอาการ */}
               <div>
-                <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">การประเมินอาการ (ตอบ ใช่ / ไม่ใช่ ทุกข้อ)</div>
+                <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1 flex flex-wrap items-center justify-between gap-2">
+                  <span>การประเมินอาการ (ตอบ ใช่ / ไม่ใช่ ทุกข้อ)</span>
+                  <span className="flex gap-2">
+                    <button type="button" onClick={() => setAnswers(Array(9).fill("yes"))}
+                      className="px-3 py-1 rounded-lg text-xs font-bold bg-red-500 text-white hover:bg-red-600">ใช่ ทั้งหมด</button>
+                    <button type="button" onClick={() => setAnswers(Array(9).fill("no"))}
+                      className="px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700">ไม่ใช่ ทั้งหมด</button>
+                  </span>
+                </div>
                 <div className="space-y-2">
                   {ASSESS_QUESTIONS.map((q, i) => (
                     <div key={i} className="flex items-start gap-3 bg-gray-50 rounded-lg px-3 py-2">
@@ -461,8 +471,8 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                   </select>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <SignaturePad label="ลายเซ็นผู้รับบริการ" onChange={setPatientSig} />
-                  <SignaturePad label="ลายเซ็นผู้ให้บริการ" onChange={setProviderSig} />
+                  <SignaturePad key={`p${sigKey}`} label="ลายเซ็นผู้รับบริการ" onChange={setPatientSig} />
+                  <SignaturePad key={`s${sigKey}`} label="ลายเซ็นผู้ให้บริการ" onChange={setProviderSig} />
                 </div>
               </div>
 

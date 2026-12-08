@@ -101,7 +101,10 @@ export async function POST(req: NextRequest) {
       conn.release();
     }
   } catch (e: any) {
-    console.error("assessments POST error:", e?.sqlMessage || e?.message);
-    return NextResponse.json({ success: false, message: "บันทึกแบบประเมินไม่สำเร็จ" }, { status: 500 });
+    console.error("assessments POST error:", e?.code, e?.sqlMessage || e?.message);
+    const message = e?.code === "ER_NO_SUCH_TABLE"
+      ? "ยังไม่ได้สร้างตาราง herb_room_assessments กรุณารัน database/herb-room-assessment.sql ก่อน"
+      : "บันทึกแบบประเมินไม่สำเร็จ";
+    return NextResponse.json({ success: false, message }, { status: 500 });
   }
 }

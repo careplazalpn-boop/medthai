@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Leaf,
@@ -19,6 +19,7 @@ import {
   BellRing,
   Trash2,
   BarChart3,
+  FileSignature,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -53,7 +54,26 @@ interface Session {
   status: "active" | "completed" | "cancelled";
   created_by: string;
   created_at: string;
+  assessment_count: number;
   rounds: Round[];
+}
+
+interface Assessment {
+  id: number;
+  seq: number;
+  patient_name: string;
+  service_date: string;
+  chief_complaint: string;
+  temperature: string;
+  chronic_disease: string;
+  bp_before: string;
+  bp_after: string;
+  answers: string; // JSON array
+  patient_signature: string;
+  provider_signature: string;
+  provider_name: string;
+  created_by: string;
+  created_at: string;
 }
 
 // ---------------- helpers ----------------
@@ -113,6 +133,359 @@ function normTimeInput(v: string): string | null {
   return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
 }
 
+// ---------------- แบบประเมินก่อน/หลังบริการ ----------------
+const ASSESS_LABELS = [
+  "ประเมินครั้งที่ 1 — ก่อนรับบริการ ครั้งที่ 1",
+  "ประเมินครั้งที่ 2 — ก่อนรับบริการ ครั้งที่ 2",
+  "ประเมินครั้งที่ 3 — หลังเสร็จสิ้นการรับบริการครั้งที่ 2",
+  "ประเมินครั้งที่ 4 — หลังเสร็จสิ้นการรับบริการทั้งหมด",
+];
+const ASSESS_QUESTIONS = [
+  "รับประทานอาหารก่อนมารับบริการไม่เกิน 60 นาที",
+  "มีอาการอ่อนเพลีย อดนอน อดอาหาร",
+  "ผู้ที่เป็นโรคติดต่อร้ายแรง เช่น วัณโรค HIV HPV ไวรัสตับอักเสบ",
+  "ผู้ที่มีโรคประจำตัว เช่น โรคลมชัก โรคลมบ้าหมู โรคหอบหืดระยะรุนแรง โรคไตชนิดรุนแรง โรคหัวใจ มีอาการเจ็บแน่นหน้าอก หอบเหนื่อย",
+  "มีอาการหน้ามืด วิงเวียนศีรษะ ปวดศีรษะ หรือคลื่นไส้ อาเจียน",
+  "มีบาดแผลเปิด มีการอักเสบของบาดแผล หรือโรคติดเชื้อทางผิวหนัง",
+  "มีไข้สูงเกิน 37.5 องศาเซลเซียส",
+  "หญิงขณะมีประจำเดือน หรือตั้งครรภ์",
+  "ผู้ที่แพ้สมุนไพร หรือแพ้ความร้อน",
+];
+
+function SignaturePad({ onChange, label }: { onChange: (v: string | null) => void; label: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const drawing = useRef(false);
+  const dirty = useRef(false);
+
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const setup = () => {
+      const dpr = window.devicePixelRatio || 1;
+      const w = c.clientWidth, h = c.clientHeight;
+      if (w === 0) return;
+      c.width = w * dpr;
+      c.height = h * dpr;
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.scale(dpr, dpr);
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = "#111827";
+      }
+    };
+    setup();
+    const t = setTimeout(setup, 50);
+    return () => clearTimeout(t);
+  }, []);
+
+  const pos = (e: React.PointerEvent) => {
+    const c = ref.current!;
+    const r = c.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+  const emit = () => {
+    if (!dirty.current) return;
+    onChange(ref.current?.toDataURL("image/png") || null);
+  };
+  const start = (e: React.PointerEvent) => {
+    const ctx = ref.current?.getContext("2d");
+    if (!ctx) return;
+    drawing.current = true;
+    dirty.current = true;
+    const p = pos(e);
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ref.current?.setPointerCapture(e.pointerId);
+  };
+  const move = (e: React.PointerEvent) => {
+    if (!drawing.current) return;
+    const ctx = ref.current?.getContext("2d");
+    if (!ctx) return;
+    const p = pos(e);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  };
+  const end = () => {
+    if (drawing.current) { drawing.current = false; emit(); }
+  };
+  const clear = () => {
+    const c = ref.current;
+    const ctx = c?.getContext("2d");
+    if (c && ctx) ctx.clearRect(0, 0, c.width, c.height);
+    dirty.current = false;
+    onChange(null);
+  };
+
+  return (
+    <div>
+      <div className="text-xs font-bold text-gray-600 mb-1">{label}</div>
+      <div className="relative border-2 border-dashed border-gray-300 rounded-xl bg-white overflow-hidden">
+        <canvas
+          ref={ref}
+          className="w-full h-32 sm:h-36 touch-none cursor-crosshair block"
+          onPointerDown={start}
+          onPointerMove={move}
+          onPointerUp={end}
+          onPointerLeave={end}
+        />
+        {!dirty.current && (
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-gray-300 text-sm">
+            เซ็นชื่อที่นี่
+          </div>
+        )}
+      </div>
+      <button type="button" onClick={clear} className="mt-1 text-xs text-red-500 hover:text-red-700 font-semibold">ล้างลายเซ็น</button>
+    </div>
+  );
+}
+
+function AssessmentModal({ session, onClose, onSaved }: { session: Session; onClose: () => void; onSaved: () => void }) {
+  const { user } = useAuth();
+  const [list, setList] = useState<Assessment[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [viewing, setViewing] = useState<Assessment | null>(null);
+  const [staff, setStaff] = useState<{ id: number; name: string }[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  const [complaint, setComplaint] = useState("");
+  const [temp, setTemp] = useState("");
+  const [chronic, setChronic] = useState("");
+  const [bpBefore, setBpBefore] = useState("");
+  const [bpAfter, setBpAfter] = useState("");
+  const [answers, setAnswers] = useState<string[]>(Array(9).fill(""));
+  const [providerName, setProviderName] = useState("");
+  const [patientSig, setPatientSig] = useState<string | null>(null);
+  const [providerSig, setProviderSig] = useState<string | null>(null);
+
+  const nextSeq = Math.min(list.length + 1, 4);
+  const canAdd = list.length < 4;
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/herb-room/assessments?session_id=${session.id}`);
+      const d = await res.json();
+      if (d?.success) setList(d.assessments || []);
+    } catch { /* ignore */ }
+    finally { setLoading(false); }
+  }, [session.id]);
+
+  useEffect(() => {
+    load();
+    fetch("/api/med-staff").then(r => r.json()).then(d => {
+      if (d?.success) setStaff((d.staff || []).map((s: any) => ({ id: s.id, name: s.name })));
+    }).catch(() => {});
+  }, [load]);
+
+  const save = async () => {
+    if (!patientSig) { setMsg("กรุณาให้ผู้รับบริการลงลายมือชื่อ"); return; }
+    if (!providerSig || !providerName) { setMsg("กรุณาเลือกชื่อแพทย์/ผู้ให้บริการและลงลายมือชื่อ"); return; }
+    const unanswered = answers.filter(a => !a).length;
+    if (unanswered > 0 && !confirm(`ยังมีคำถาม ${unanswered} ข้อที่ไม่ได้ตอบ — บันทึกต่อหรือไม่?`)) return;
+    setSaving(true); setMsg("");
+    try {
+      const res = await fetch("/api/herb-room/assessments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_id: session.id,
+          chief_complaint: complaint,
+          temperature: temp,
+          chronic_disease: chronic,
+          bp_before: bpBefore,
+          bp_after: bpAfter,
+          answers,
+          patient_signature: patientSig,
+          provider_signature: providerSig,
+          provider_name: providerName,
+          created_by: user?.name || "",
+        }),
+      });
+      const d = await res.json();
+      if (d?.success) {
+        setMsg(`บันทึกแบบประเมินครั้งที่ ${d.seq} เรียบร้อย`);
+        setComplaint(""); setTemp(""); setChronic(""); setBpBefore(""); setBpAfter("");
+        setAnswers(Array(9).fill("")); setProviderName(""); setPatientSig(null); setProviderSig(null);
+        await load();
+        onSaved();
+      } else setMsg(d?.message || "บันทึกไม่สำเร็จ");
+    } catch { setMsg("เกิดข้อผิดพลาดในการเชื่อมต่อ"); }
+    finally { setSaving(false); }
+  };
+
+  const parsedAnswers = (a: Assessment) => {
+    try { const v = JSON.parse(a.answers || "[]"); return Array.isArray(v) ? v : []; } catch { return []; }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[900] bg-black/50 flex items-center justify-center p-3" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="sticky top-0 bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-4 flex items-center justify-between rounded-t-2xl">
+          <div>
+            <div className="text-white font-extrabold flex items-center gap-2"><FileSignature className="w-5 h-5" /> แบบประเมินก่อน/หลังบริการ</div>
+            <div className="text-emerald-100 text-xs mt-0.5">{session.patient_name} · HN: {session.hn || "-"} · {formatThaiDate(session.service_date)}</div>
+          </div>
+          <button onClick={onClose} className="text-white/80 hover:text-white text-xl leading-none">×</button>
+        </div>
+
+        <div className="p-5">
+          {/* รายการที่ประเมินแล้ว */}
+          {loading ? (
+            <div className="flex justify-center py-6"><Loader2 className="w-6 h-6 animate-spin text-emerald-600" /></div>
+          ) : list.length > 0 && !viewing ? (
+            <div className="mb-4">
+              <div className="text-xs font-bold text-gray-500 mb-2">บันทึกการประเมินแล้ว ({list.length}/4)</div>
+              <div className="flex flex-wrap gap-2">
+                {list.map(a => (
+                  <button key={a.id} onClick={() => setViewing(a)}
+                    className="px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100">
+                    ครั้งที่ {a.seq} · {a.created_at}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {viewing ? (
+            /* ---- ดูย้อนหลัง (readonly) ---- */
+            <div>
+              <button onClick={() => setViewing(null)} className="mb-3 text-sm text-emerald-700 font-semibold hover:underline">← กลับไปบันทึกการประเมิน</button>
+              <div className="bg-gray-50 rounded-xl p-4 text-sm space-y-2">
+                <div className="font-bold text-emerald-800">{ASSESS_LABELS[viewing.seq - 1] || `ประเมินครั้งที่ ${viewing.seq}`}</div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-gray-700">
+                  <div>ชื่อ-สกุล: <b>{viewing.patient_name}</b></div>
+                  <div>วันที่รับบริการ: <b>{formatThaiDate(viewing.service_date)}</b></div>
+                  <div className="col-span-2">อาการสำคัญ: {viewing.chief_complaint || "-"}</div>
+                  <div>อุณหภูมิร่างกาย: {viewing.temperature || "-"}</div>
+                  <div>โรคประจำตัว: {viewing.chronic_disease || "-"}</div>
+                  <div>ความดันก่อน: {viewing.bp_before || "-"}</div>
+                  <div>ความดันหลัง: {viewing.bp_after || "-"}</div>
+                </div>
+                <div className="mt-2 space-y-1">
+                  {ASSESS_QUESTIONS.map((q, i) => {
+                    const v = parsedAnswers(viewing)[i];
+                    return (
+                      <div key={i} className="flex items-start gap-2 text-xs">
+                        <span className={`mt-0.5 px-1.5 py-0.5 rounded font-bold shrink-0 ${v === "yes" ? "bg-red-100 text-red-700" : v === "no" ? "bg-emerald-100 text-emerald-700" : "bg-gray-200 text-gray-500"}`}>
+                          {v === "yes" ? "ใช่" : v === "no" ? "ไม่ใช่" : "-"}
+                        </span>
+                        <span className="text-gray-700">{i + 1}. {q}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+                  <div><div className="text-xs font-bold text-gray-500 mb-1">ลายเซ็นผู้รับบริการ</div>
+                    {viewing.patient_signature ? <img src={viewing.patient_signature} className="h-24 bg-white border rounded-lg" alt="patient sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}</div>
+                  <div><div className="text-xs font-bold text-gray-500 mb-1">ลายเซ็นผู้ให้บริการ ({viewing.provider_name || "-"})</div>
+                    {viewing.provider_signature ? <img src={viewing.provider_signature} className="h-24 bg-white border rounded-lg" alt="provider sig" /> : <div className="text-xs text-gray-400">ไม่มี</div>}</div>
+                </div>
+                <div className="text-xs text-gray-400">บันทึกโดย {viewing.created_by || "-"} · {viewing.created_at}</div>
+              </div>
+            </div>
+          ) : canAdd ? (
+            /* ---- ฟอร์มประเมินครั้งถัดไป ---- */
+            <div className="space-y-4">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-2.5 text-sm font-bold text-emerald-800">
+                {ASSESS_LABELS[nextSeq - 1]}
+              </div>
+
+              {/* ส่วนที่ 1: ข้อมูลทั่วไป */}
+              <div>
+                <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">ส่วนที่ 1: ข้อมูลทั่วไป</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">ชื่อ-สกุล</label>
+                    <input value={session.patient_name} disabled className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">วันที่รับบริการ</label>
+                    <input value={formatThaiDate(session.service_date)} disabled className="w-full border border-gray-200 bg-gray-50 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">อาการสำคัญ</label>
+                    <input value={complaint} onChange={e => setComplaint(e.target.value)} placeholder="เช่น ปวดเมื่อยกล้ามเนื้อ หลัง ปวดศีรษะ" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">อุณหภูมิร่างกาย (°C)</label>
+                    <input value={temp} onChange={e => setTemp(e.target.value)} placeholder="เช่น 36.5" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">โรคประจำตัว</label>
+                    <input value={chronic} onChange={e => setChronic(e.target.value)} placeholder="เช่น ความดันโลหิต เบาหวาน" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">ความดันโลหิต ก่อนรับบริการ</label>
+                    <input value={bpBefore} onChange={e => setBpBefore(e.target.value)} placeholder="เช่น 120/80" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-500 mb-1">ความดันโลหิต หลังรับบริการ</label>
+                    <input value={bpAfter} onChange={e => setBpAfter(e.target.value)} placeholder="เช่น 120/80" className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+                  </div>
+                </div>
+              </div>
+
+              {/* ส่วนที่ 2: คำถามประเมินอาการ */}
+              <div>
+                <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">การประเมินอาการ (ตอบ ใช่ / ไม่ใช่ ทุกข้อ)</div>
+                <div className="space-y-2">
+                  {ASSESS_QUESTIONS.map((q, i) => (
+                    <div key={i} className="flex items-start gap-3 bg-gray-50 rounded-lg px-3 py-2">
+                      <span className="text-xs font-bold text-gray-500 w-5 pt-1 shrink-0">{i + 1}.</span>
+                      <span className="flex-1 text-sm text-gray-700 pt-1">{q}</span>
+                      <div className="flex gap-1.5 shrink-0">
+                        {([["yes", "ใช่", "bg-red-500"], ["no", "ไม่ใช่", "bg-emerald-600"]] as const).map(([v, label, cls]) => (
+                          <button key={v} type="button"
+                            onClick={() => setAnswers(prev => { const n = [...prev]; n[i] = v; return n; })}
+                            className={`px-3 py-1 rounded-lg text-xs font-bold text-white transition ${answers[i] === v ? cls + " ring-2 ring-offset-1 ring-gray-400" : "bg-gray-300 hover:bg-gray-400"}`}>
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* ส่วนที่ 3: ลายเซ็น */}
+              <div>
+                <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">การลงลายมือชื่อ</div>
+                <div className="mb-3">
+                  <label className="block text-xs font-semibold text-gray-500 mb-1">เลือกชื่อแพทย์/ผู้ให้บริการ</label>
+                  <select value={providerName} onChange={e => setProviderName(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white">
+                    <option value="">-- เลือกชื่อ --</option>
+                    {staff.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <SignaturePad label="ลายเซ็นผู้รับบริการ" onChange={setPatientSig} />
+                  <SignaturePad label="ลายเซ็นผู้ให้บริการ" onChange={setProviderSig} />
+                </div>
+              </div>
+
+              {msg && <div className="text-sm font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">{msg}</div>}
+
+              <button onClick={save} disabled={saving}
+                className="w-full py-3 bg-emerald-600 text-white rounded-xl font-extrabold hover:bg-emerald-700 disabled:opacity-50 flex items-center justify-center gap-2">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                บันทึกแบบประเมินครั้งที่ {nextSeq}
+              </button>
+            </div>
+          ) : (
+            <div className="text-center py-8 text-gray-500">
+              <FileSignature className="w-10 h-10 text-gray-300 mx-auto mb-2" />
+              ครบจำนวนแบบประเมิน 4 ครั้งแล้ว
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const POLL_MS = 30_000;
 
 export default function HerbRoomPage() {
@@ -146,6 +519,7 @@ export default function HerbRoomPage() {
   const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
   const [dashPage, setDashPage] = useState(1);
   const [dashLimit, setDashLimit] = useState(10);
+  const [assessFor, setAssessFor] = useState<Session | null>(null);
 
   // ---------- data ----------
   const fetchDashboard = useCallback(async (date: string) => {
@@ -613,6 +987,14 @@ export default function HerbRoomPage() {
                               ลบข้อมูล
                             </button>
                           )}
+                          <button
+                            onClick={() => setAssessFor(s)}
+                            className="px-3 py-1.5 border border-teal-500 text-teal-700 rounded-lg text-xs font-semibold hover:bg-teal-50 flex items-center gap-1"
+                            title="แบบประเมินก่อน/หลังบริการ"
+                          >
+                            <FileSignature className="w-3.5 h-3.5" />
+                            ประเมิน {s.assessment_count || 0}/4
+                          </button>
                           {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                             <>
                               <button
@@ -635,14 +1017,23 @@ export default function HerbRoomPage() {
                       </div>
 
                       {/* inline form เพิ่มรอบ — เลือกเวลาอบ 10/15 นาที (เวลาเริ่ม = ตอนนี้) */}
-                      {addRoundFor === s.id && (
+                      {addRoundFor === s.id && (() => {
+                        // ต้องประเมินก่อนเพิ่มรอบ: รอบ 1-3 ใช้ประเมินครั้งที่ 1-3 ตามลำดับ (server บังคับอีกชั้น)
+                        const needAssess = Math.min(s.rounds.length + 1, 3);
+                        const lackAssess = (s.assessment_count || 0) < needAssess;
+                        return (
                         <div className="px-4 py-3 bg-emerald-50 border-y border-emerald-100 flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-emerald-800">เพิ่มรอบใหม่ (เริ่มตอนนี้):</span>
+                          {lackAssess ? (
+                            <span className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-300 rounded-lg px-3 py-1.5">
+                              ต้องบันทึกแบบประเมินก่อน (ประเมินแล้ว {s.assessment_count || 0}/{needAssess} ครั้ง)
+                            </span>
+                          ) : null}
                           {([10, 15] as const).map(d => (
                             <button
                               key={d}
                               onClick={() => addRound(s.id, d)}
-                              disabled={busySession === s.id}
+                              disabled={busySession === s.id || lackAssess}
                               className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
                             >
                               {busySession === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin inline" /> : `อบ ${d} นาที`}
@@ -650,7 +1041,8 @@ export default function HerbRoomPage() {
                           ))}
                           <button onClick={() => setAddRoundFor(null)} className="px-3 py-1.5 text-gray-500 text-xs hover:text-gray-700">ปิด</button>
                         </div>
-                      )}
+                        );
+                      })()}
 
                       <div className="border-t border-emerald-100 divide-y divide-emerald-100 bg-emerald-50/50">
                         {s.rounds.length === 0 && (
@@ -767,6 +1159,14 @@ export default function HerbRoomPage() {
           </div>
         )}
       </div>
+
+      {assessFor && (
+        <AssessmentModal
+          session={assessFor}
+          onClose={() => setAssessFor(null)}
+          onSaved={() => { fetchDashboard(serviceDate); window.dispatchEvent(new Event("herb-room-data-changed")); }}
+        />
+      )}
     </div>
   );
 }

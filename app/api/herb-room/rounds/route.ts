@@ -94,6 +94,23 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ success: false, message: `จำนวนรอบรวมต้องไม่เกิน ${MAX_ROUNDS} รอบ` }, { status: 400 });
         }
         let roundNo = Number(cntRows[0]?.max_no || 0) + 1;
+
+        // ✅ ต้องผ่านแบบประเมินก่อนเพิ่มรอบ: รอบที่ 1-3 ต้องมีประเมินครบตามลำดับ
+        //    (รอบ 4+ ต้องมีอย่างน้อย 3 ครั้ง — ครั้งที่ 4 คือประเมินหลังจบทั้งหมด)
+        const requiredAssess = Math.min(roundNo, 3);
+        const [aRows]: any = await conn.query(
+          `SELECT COUNT(*) AS c FROM herb_room_assessments WHERE session_id=?`,
+          [sessionId]
+        );
+        const assessCount = Number(aRows[0]?.c || 0);
+        if (assessCount < requiredAssess) {
+          await conn.rollback();
+          return NextResponse.json(
+            { success: false, message: `ต้องบันทึกแบบประเมินให้ครบก่อนเพิ่มรอบ (ประเมินแล้ว ${assessCount}/${requiredAssess} ครั้ง)` },
+            { status: 409 }
+          );
+        }
+
         for (const r of slots) {
           await conn.query(
             `INSERT INTO herb_room_rounds (session_id, round_no, planned_in, planned_out, status)

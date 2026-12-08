@@ -20,6 +20,10 @@ import {
   Trash2,
   BarChart3,
   FileSignature,
+  Check,
+  X,
+  CheckCheck,
+  CircleX,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -433,11 +437,11 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
               <div>
                 <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1 flex flex-wrap items-center justify-between gap-2">
                   <span>การประเมินอาการ (ตอบ ใช่ / ไม่ใช่ ทุกข้อ)</span>
-                  <span className="flex gap-2">
-                    <button type="button" onClick={() => setAnswers(Array(9).fill("yes"))}
-                      className="px-3 py-1 rounded-lg text-xs font-bold bg-red-500 text-white hover:bg-red-600">ใช่ ทั้งหมด</button>
-                    <button type="button" onClick={() => setAnswers(Array(9).fill("no"))}
-                      className="px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700">ไม่ใช่ ทั้งหมด</button>
+                  <span className="flex gap-1.5">
+                    <button type="button" onClick={() => setAnswers(Array(9).fill("yes"))} title="เลือก ใช่ ทั้งหมด"
+                      className="p-1.5 rounded-lg bg-red-500 text-white hover:bg-red-600 transition"><CheckCheck className="w-4 h-4" /></button>
+                    <button type="button" onClick={() => setAnswers(Array(9).fill("no"))} title="เลือก ไม่ใช่ ทั้งหมด"
+                      className="p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition"><CircleX className="w-4 h-4" /></button>
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -446,13 +450,16 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                       <span className="text-xs font-bold text-gray-500 w-5 pt-1 shrink-0">{i + 1}.</span>
                       <span className="flex-1 text-sm text-gray-700 pt-1">{q}</span>
                       <div className="flex gap-1.5 shrink-0">
-                        {([["yes", "ใช่", "bg-red-500"], ["no", "ไม่ใช่", "bg-emerald-600"]] as const).map(([v, label, cls]) => (
-                          <button key={v} type="button"
-                            onClick={() => setAnswers(prev => { const n = [...prev]; n[i] = v; return n; })}
-                            className={`px-3 py-1 rounded-lg text-xs font-bold text-white transition ${answers[i] === v ? cls + " ring-2 ring-offset-1 ring-gray-400" : "bg-gray-300 hover:bg-gray-400"}`}>
-                            {label}
-                          </button>
-                        ))}
+                        {([["yes", Check, "bg-red-500", "hover:bg-red-600"], ["no", X, "bg-emerald-600", "hover:bg-emerald-700"]] as const).map(([v, Icon, activeCls, hoverCls]) => {
+                          const active = answers[i] === v;
+                          return (
+                            <button key={v} type="button" title={v === "yes" ? "ใช่ (กดซ้ำเพื่อล้าง)" : "ไม่ใช่ (กดซ้ำเพื่อล้าง)"}
+                              onClick={() => setAnswers(prev => { const n = [...prev]; n[i] = active ? "" : v; return n; })}
+                              className={`p-1.5 rounded-lg transition ${active ? `${activeCls} text-white ring-2 ring-offset-1 ring-gray-400` : `bg-gray-200 text-gray-400 ${hoverCls} hover:text-white`}`}>
+                              <Icon className="w-4 h-4" />
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}

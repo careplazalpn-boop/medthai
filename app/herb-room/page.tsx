@@ -62,6 +62,11 @@ function toISODate(d: Date) {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+function timeToMinutes(t: string) {
+  const [h, m] = String(t).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
 function todayTH() {
   return toISODate(new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" })));
 }
@@ -338,11 +343,18 @@ export default function HerbRoomPage() {
   );
 
   // ---------- เสียงแจ้งเตือน: ย้ายไป HerbRoomAlerter (global, ดังขึ้น 30%, ดังทุกหน้า) ----------
-  // dashboard: เรียงใหม่→เก่า + pagination ฝั่ง client
-  const sortedSessions = useMemo(
-    () => [...sessions].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))),
-    [sessions]
-  );
+  // dashboard: รอบที่ใกล้สิ้นสุดขึ้นก่อน (pending rounds เรียงตาม planned_out ใกล้สุด→ไกลสุด) ที่เหลือใหม่→เก่า + pagination ฝั่ง client
+  const sortedSessions = useMemo(() => {
+    const nextOut = (s: Session) => {
+      const pending = s.rounds.filter(r => r.status === "scheduled" || r.status === "in_service");
+      return pending.length ? Math.min(...pending.map(r => timeToMinutes(r.planned_out))) : Infinity;
+    };
+    return [...sessions].sort((a, b) => {
+      const na = nextOut(a), nb = nextOut(b);
+      if (na !== nb) return na - nb;
+      return String(b.created_at).localeCompare(String(a.created_at));
+    });
+  }, [sessions]);
   const dashTotalPages = Math.max(1, Math.ceil(sortedSessions.length / dashLimit));
   const safeDashPage = Math.min(dashPage, dashTotalPages);
   const pagedSessions = sortedSessions.slice((safeDashPage - 1) * dashLimit, safeDashPage * dashLimit);

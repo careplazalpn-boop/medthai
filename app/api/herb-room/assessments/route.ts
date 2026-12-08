@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
     const sessionId = Number(body?.session_id);
     if (!sessionId) return NextResponse.json({ success: false, message: "ไม่พบ session_id" }, { status: 400 });
 
-    // index 0-8 = คำถาม 9 ข้อ, index 9 = ความเห็นแพทย์ (ใช้บริการอบไอน้ำได้ yes/no), index 10 = ความเห็นเพิ่มเติม
+    // index 0-8 = คำถาม 9 ข้อ, index 9 = ความเห็นแพทย์ (ใช้บริการอบสมุนไพรได้ yes/no), index 10 = ความเห็นเพิ่มเติม
     const answers = Array.isArray(body?.answers) ? body.answers.slice(0, 11).map((a: any) => (a === "yes" || a === "no" ? a : String(a ?? "").slice(0, 500))) : [];
     while (answers.length < 11) answers.push("");
 

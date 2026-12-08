@@ -325,7 +325,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
   const [bpBefore, setBpBefore] = useState("");
   const [bpAfter, setBpAfter] = useState("");
   const [answers, setAnswers] = useState<string[]>(Array(9).fill(""));
-  const [opinion, setOpinion] = useState("");       // ความเห็นแพทย์: ใช้บริการอบไอน้ำได้ไหม (เฉพาะประเมินครั้งที่ 1)
+  const [opinion, setOpinion] = useState("");       // ความเห็นแพทย์: ใช้บริการอบสมุนไพรได้ไหม (เฉพาะประเมินครั้งที่ 1)
   const [opinionNote, setOpinionNote] = useState("");
   const [providerName, setProviderName] = useState("");
   const [patientSig, setPatientSig] = useState<string | null>(null);
@@ -494,7 +494,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                   if (!ov && !note) return null;
                   return (
                     <div className="mt-2 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs">
-                      <span className="font-extrabold text-amber-800">ความเห็นของแพทย์แผนไทย — สามารถใช้บริการอบไอน้ำได้หรือไม่: </span>
+                      <span className="font-extrabold text-amber-800">ความเห็นของแพทย์แผนไทย — สามารถใช้บริการอบสมุนไพรได้หรือไม่: </span>
                       <span className={`font-bold ${ov === "yes" ? "text-emerald-700" : ov === "no" ? "text-red-600" : "text-gray-500"}`}>
                         {ov === "yes" ? "ใช้บริการได้" : ov === "no" ? "ใช้บริการไม่ได้" : "ไม่ระบุ"}
                       </span>
@@ -594,7 +594,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
               {nextSeq === 1 && (
                 <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
                   <div className="text-sm font-extrabold text-amber-800 mb-2">ความเห็นของแพทย์แผนไทย</div>
-                  <div className="text-sm text-gray-700 mb-2">สามารถใช้บริการอบไอน้ำได้หรือไม่</div>
+                  <div className="text-sm text-gray-700 mb-2">สามารถใช้บริการอบสมุนไพรได้หรือไม่</div>
                   <div className="flex gap-2 mb-2">
                     {([["yes", "ใช้บริการได้", Check, "bg-red-500", "hover:bg-red-600"], ["no", "ใช้บริการไม่ได้", XIcon, "bg-emerald-600", "hover:bg-emerald-700"]] as const).map(([v, label, Icon, activeCls, hoverCls]) => {
                       const active = opinion === v;

@@ -25,6 +25,8 @@ import {
   CheckCheck,
   CircleX,
   Eraser,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -161,29 +163,40 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const dirty = useRef(false);
+  const [hasInk, setHasInk] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
-  useEffect(() => {
+  // ปรับขนาด canvas ตาม container — คงลายเซ็นเดิมไว้ตอน resize (ย่อ/ขยาย/เต็มจอ)
+  const fit = () => {
     const c = ref.current;
     if (!c) return;
-    const setup = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const w = c.clientWidth, h = c.clientHeight;
-      if (w === 0) return;
-      c.width = w * dpr;
-      c.height = h * dpr;
-      const ctx = c.getContext("2d");
-      if (ctx) {
-        ctx.scale(dpr, dpr);
-        ctx.lineWidth = 2.2;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = "#111827";
-      }
-    };
-    setup();
-    const t = setTimeout(setup, 50);
-    return () => clearTimeout(t);
-  }, []);
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    const prev = document.createElement("canvas");
+    prev.width = c.width; prev.height = c.height;
+    prev.getContext("2d")?.drawImage(c, 0, 0);
+    c.width = w * dpr;
+    c.height = h * dpr;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = "#111827";
+    ctx.drawImage(prev, 0, 0, w, h);
+  };
+
+  useEffect(() => {
+    fit();
+    const t1 = setTimeout(fit, 60);
+    const t2 = setTimeout(fit, 300); // รอ animation/class apply
+    const onResize = () => fit();
+    window.addEventListener("resize", onResize);
+    return () => { clearTimeout(t1); clearTimeout(t2); window.removeEventListener("resize", onResize); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expanded]);
 
   const pos = (e: React.PointerEvent) => {
     const c = ref.current!;
@@ -199,6 +212,7 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
     if (!ctx) return;
     drawing.current = true;
     dirty.current = true;
+    setHasInk(true);
     const p = pos(e);
     ctx.beginPath();
     ctx.moveTo(p.x, p.y);
@@ -220,30 +234,59 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
     const ctx = c?.getContext("2d");
     if (c && ctx) ctx.clearRect(0, 0, c.width, c.height);
     dirty.current = false;
+    setHasInk(false);
     onChange(null);
   };
 
+  const clearBtn = (
+    <button type="button" onClick={clear} className="inline-flex items-center gap-1 text-xs text-red-500 hover:text-red-700 font-semibold">
+      <Eraser className="w-3.5 h-3.5" /> ล้างลายเซ็น
+    </button>
+  );
+
+  // canvas อยู่ตำแหน่งเดิมใน tree เสมอ — toggle expanded แค่เปลี่ยน className ไม่ remount ลายเซ็นไม่หาย
   return (
-    <div>
-      <div className="text-xs font-bold text-gray-600 mb-1">{label}</div>
-      <div className="relative border-2 border-dashed border-gray-300 rounded-xl bg-white overflow-hidden">
+    <div className={expanded ? "fixed inset-0 z-[950] bg-white flex flex-col" : ""}>
+      {expanded ? (
+        <div className="flex items-center justify-between px-4 py-3 border-b border-gray-200 bg-gray-50">
+          <div className="text-sm font-bold text-gray-700">{label} — เซ็นชื่อเต็มหน้าจอ</div>
+          <div className="flex items-center gap-3">
+            {clearBtn}
+            <button type="button" onClick={() => setExpanded(false)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-sm font-bold hover:bg-emerald-700">
+              <Minimize2 className="w-4 h-4" /> ย่อกลับ
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="text-xs font-bold text-gray-600 mb-1 flex items-center justify-between">
+          <span>{label}</span>
+          <button type="button" onClick={() => setExpanded(true)} title="ขยายเต็มหน้าจอเพื่อเซ็นชื่อ"
+            className="inline-flex items-center gap-1 text-[11px] text-emerald-700 font-semibold hover:text-emerald-800">
+            <Maximize2 className="w-3.5 h-3.5" /> ขยายเต็มจอ
+          </button>
+        </div>
+      )}
+      <div className={expanded
+        ? "flex-1 flex flex-col p-3 min-h-0"
+        : "relative border-2 border-dashed border-gray-300 rounded-xl bg-white overflow-hidden"}>
         <canvas
           ref={ref}
-          className="w-full h-32 sm:h-36 touch-none cursor-crosshair block"
+          className={expanded
+            ? "flex-1 w-full min-h-0 touch-none cursor-crosshair block bg-white border-2 border-dashed border-gray-300 rounded-xl"
+            : "w-full h-32 sm:h-36 touch-none cursor-crosshair block"}
           onPointerDown={start}
           onPointerMove={move}
           onPointerUp={end}
           onPointerLeave={end}
         />
-        {!dirty.current && (
+        {!hasInk && !expanded && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-gray-300 text-sm">
             เซ็นชื่อที่นี่
           </div>
         )}
       </div>
-      <button type="button" onClick={clear} className="mt-1 inline-flex items-center gap-1 text-xs text-red-500 hover:text-red-700 font-semibold">
-        <Eraser className="w-3.5 h-3.5" /> ล้างลายเซ็น (กรณีเซ็นผิด)
-      </button>
+      {!expanded && <div className="mt-1">{clearBtn}</div>}
     </div>
   );
 }
@@ -267,6 +310,7 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
   const [patientSig, setPatientSig] = useState<string | null>(null);
   const [providerSig, setProviderSig] = useState<string | null>(null);
   const [sigKey, setSigKey] = useState(0); // เปลี่ยนค่า = reset canvas ลายเซ็นหลังบันทึก
+  const [provSigKey, setProvSigKey] = useState(0); // reset เฉพาะลายเซ็นแพทย์เมื่อเปลี่ยนชื่อ
 
   const nextSeq = Math.min(list.length + 1, 4);
   const canAdd = list.length < 4;
@@ -478,7 +522,12 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                 <div className="text-sm font-extrabold text-gray-800 mb-2 border-b pb-1">การลงลายมือชื่อ</div>
                 <div className="mb-3">
                   <label className="block text-xs font-semibold text-gray-500 mb-1">เลือกแพทย์แผนไทยประยุกต์ (ผู้ประเมิน)</label>
-                  <select value={providerName} onChange={e => setProviderName(e.target.value)}
+                  <select value={providerName} onChange={e => {
+                    setProviderName(e.target.value);
+                    // เปลี่ยนแพทย์ → ล้างลายเซ็นผู้ให้บริการเดิมอัตโนมัติ
+                    setProviderSig(null);
+                    setProvSigKey(k => k + 1);
+                  }}
                     className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm bg-white">
                     <option value="">-- เลือกชื่อ --</option>
                     {staff.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
@@ -490,8 +539,16 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                     <div className="text-center text-xs text-teal-700 font-semibold pb-1">ลงชื่อ: {session.patient_name}</div>
                   </div>
                   <div className="rounded-xl border-2 border-indigo-200 bg-indigo-50/40 p-1">
-                    <SignaturePad key={`s${sigKey}`} label="ลายเซ็นแพทย์ผู้ประเมิน (ผู้ให้บริการ)" onChange={setProviderSig} />
-                    <div className="text-center text-xs text-indigo-700 font-semibold pb-1">ลงชื่อ: {providerName || "— เลือกชื่อแพทย์ด้านบน —"}</div>
+                    {providerName ? (
+                      <>
+                        <SignaturePad key={`s${sigKey}-${provSigKey}`} label="ลายเซ็นแพทย์ผู้ประเมิน (ผู้ให้บริการ)" onChange={setProviderSig} />
+                        <div className="text-center text-xs text-indigo-700 font-semibold pb-1">ลงชื่อ: {providerName}</div>
+                      </>
+                    ) : (
+                      <div className="h-32 sm:h-36 flex items-center justify-center text-sm text-indigo-400 font-semibold">
+                        เลือกชื่อแพทย์ก่อนจึงจะลงลายเซ็นได้
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

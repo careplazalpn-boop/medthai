@@ -154,33 +154,6 @@ export default function HerbRoomReportPage() {
           </div>
         )}
 
-        {/* top 10 ผู้รับบริการ */}
-        {data?.top?.length > 0 && (
-          <div className="bg-white rounded-xl shadow p-4 mb-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Trophy className="w-5 h-5 text-amber-500" />
-              <h2 className="font-bold text-gray-800">ผู้รับบริการสูงสุด 10 อันดับ ({formatThaiDate(from)} – {formatThaiDate(to)})</h2>
-            </div>
-            <div className="divide-y">
-              {data.top.map((t: any, i: number) => (
-                <div key={`${t.patient_name}-${t.hn}-${i}`} className="py-2 flex items-center gap-3 text-sm">
-                  <span className={`w-7 h-7 flex items-center justify-center rounded-full text-xs font-extrabold shrink-0 ${
-                    i === 0 ? "bg-amber-400 text-white" : i === 1 ? "bg-gray-300 text-white" : i === 2 ? "bg-amber-700 text-white" : "bg-gray-100 text-gray-600"
-                  }`}>{i + 1}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-gray-800 truncate">{t.patient_name}</div>
-                    <div className="text-xs text-gray-500">HN: {t.hn || "-"} · {t.service_days} วันที่เข้ารับ</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-bold text-emerald-700">{t.visits} ครั้ง</div>
-                    <div className="text-xs text-gray-500">{t.rounds} รอบ</div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
         {loading ? (
           <div className="flex justify-center py-16"><Loader2 className="w-8 h-8 animate-spin text-emerald-600" /></div>
         ) : error ? (
@@ -266,6 +239,40 @@ export default function HerbRoomReportPage() {
                 <span className="text-sm text-gray-600">หน้า {page} / {data.totalPages} (ทั้งหมด {data.total} รายการ)</span>
                 <button onClick={() => setPage(p => Math.min(data.totalPages, p + 1))} disabled={page >= data.totalPages}
                   className="p-2 bg-white rounded-lg shadow hover:bg-gray-100 disabled:opacity-40"><ChevronRight className="w-5 h-5" /></button>
+              </div>
+            )}
+
+            {/* top 10 ผู้รับบริการ — แยกจากตารางรายงาน */}
+            {data?.top?.length > 0 && (
+              <div className="mt-6 rounded-xl overflow-hidden shadow-lg border border-amber-200">
+                <div className="bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-3 flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-white" />
+                  <h2 className="font-bold text-white">อันดับผู้รับบริการสูงสุด 10 อันดับ</h2>
+                  <span className="ml-auto text-xs text-amber-100">({formatThaiDate(from)} – {formatThaiDate(to)})</span>
+                </div>
+                <div className="bg-amber-50/60 p-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+                    {data.top.map((t: any, i: number) => (
+                      <div key={`${t.patient_name}-${t.hn}-${i}`}
+                        className="flex items-center gap-3 py-2 border-b border-amber-100 last:border-0 text-sm">
+                        <span className={`w-8 h-8 flex items-center justify-center rounded-full text-sm font-extrabold shrink-0 shadow-sm ${
+                          i === 0 ? "bg-gradient-to-br from-amber-400 to-yellow-500 text-white"
+                          : i === 1 ? "bg-gradient-to-br from-gray-300 to-gray-400 text-white"
+                          : i === 2 ? "bg-gradient-to-br from-amber-700 to-amber-800 text-white"
+                          : "bg-white text-gray-600 border border-gray-200"
+                        }`}>{i + 1}</span>
+                        <div className="flex-1 min-w-0">
+                          <div className="font-semibold text-gray-800 truncate">{t.patient_name}</div>
+                          <div className="text-xs text-gray-500">HN: {t.hn || "-"} · {t.service_days} วันที่เข้ารับ</div>
+                        </div>
+                        <div className="text-right shrink-0 bg-white rounded-lg px-2.5 py-1 border border-amber-200">
+                          <div className="font-bold text-emerald-700 leading-tight">{t.visits} ครั้ง</div>
+                          <div className="text-xs text-gray-500 leading-tight">{t.rounds} รอบ</div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
           </>

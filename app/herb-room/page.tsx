@@ -1026,23 +1026,23 @@ export default function HerbRoomPage() {
 
             {/* summary cards: วันนี้ / เดือนนี้ / ทั้งหมด — สีต่างกันชัดเจน */}
             {summary && (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+              <div className="grid grid-cols-3 gap-2 sm:gap-3 mb-4">
                 {([
-                  { label: "วันนี้", d: summary.today, icon: <Clock className="w-5 h-5" />, card: "bg-gradient-to-br from-emerald-500 to-teal-600", chip: "bg-white/20 text-white" },
-                  { label: "เดือนนี้", d: summary.month, icon: <BarChart3 className="w-5 h-5" />, card: "bg-gradient-to-br from-blue-500 to-indigo-600", chip: "bg-white/20 text-white" },
-                  { label: "ทั้งหมด", d: summary.all, icon: <Leaf className="w-5 h-5" />, card: "bg-gradient-to-br from-violet-500 to-purple-600", chip: "bg-white/20 text-white" },
+                  { label: "วันนี้", d: summary.today, icon: <Clock className="w-4 h-4 sm:w-5 sm:h-5" />, card: "bg-gradient-to-br from-emerald-500 to-teal-600" },
+                  { label: "เดือนนี้", d: summary.month, icon: <BarChart3 className="w-4 h-4 sm:w-5 sm:h-5" />, card: "bg-gradient-to-br from-blue-500 to-indigo-600" },
+                  { label: "ทั้งหมด", d: summary.all, icon: <Leaf className="w-4 h-4 sm:w-5 sm:h-5" />, card: "bg-gradient-to-br from-violet-500 to-purple-600" },
                 ]).map(c => (
-                  <div key={c.label} className={`${c.card} rounded-2xl shadow-lg p-4 text-white relative overflow-hidden`}>
-                    <div className="absolute -right-3 -bottom-3 opacity-15">{c.icon}</div>
+                  <div key={c.label} className={`${c.card} rounded-xl sm:rounded-2xl shadow-md sm:shadow-lg p-2.5 sm:p-4 text-white relative overflow-hidden`}>
+                    <div className="absolute -right-2 -bottom-2 opacity-15 scale-75 sm:scale-100">{c.icon}</div>
                     <div className="flex items-center justify-between relative">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${c.chip}`}>{c.label}</span>
-                      <span className="opacity-80">{c.icon}</span>
+                      <span className="px-1.5 sm:px-2.5 py-0.5 rounded-full text-[9px] sm:text-[11px] font-bold bg-white/20 text-white">{c.label}</span>
+                      <span className="opacity-80 hidden sm:inline">{c.icon}</span>
                     </div>
-                    <div className="flex items-baseline gap-2 mt-2 relative">
-                      <span className="text-3xl font-black tracking-tight">{c.d.sessions}</span>
-                      <span className="text-xs font-semibold text-white/80">ผู้รับบริการ</span>
+                    <div className="flex items-baseline gap-1 sm:gap-2 mt-1 sm:mt-2 relative">
+                      <span className="text-xl sm:text-3xl font-black tracking-tight">{c.d.sessions}</span>
+                      <span className="text-[9px] sm:text-xs font-semibold text-white/80">ผู้รับบริการ</span>
                     </div>
-                    <div className="text-sm font-medium text-white/85 mt-0.5 relative">{c.d.rounds} รอบการให้บริการ</div>
+                    <div className="text-[10px] sm:text-sm font-medium text-white/85 mt-0.5 relative">{c.d.rounds} รอบ</div>
                   </div>
                 ))}
               </div>

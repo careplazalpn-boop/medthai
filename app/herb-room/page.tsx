@@ -24,6 +24,7 @@ import {
   X as XIcon,
   CheckCheck,
   CircleX,
+  Eraser,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
@@ -442,6 +443,8 @@ function AssessmentModal({ session, onClose, onSaved }: { session: Session; onCl
                       className="p-1.5 rounded-lg bg-red-500 text-white hover:bg-red-600 transition"><CheckCheck className="w-4 h-4" /></button>
                     <button type="button" onClick={() => setAnswers(Array(9).fill("no"))} title="เลือก ไม่ใช่ ทั้งหมด"
                       className="p-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 transition"><CircleX className="w-4 h-4" /></button>
+                    <button type="button" onClick={() => setAnswers(Array(9).fill(""))} title="ล้างคำตอบทั้งหมด"
+                      className="p-1.5 rounded-lg bg-gray-400 text-white hover:bg-gray-500 transition"><Eraser className="w-4 h-4" /></button>
                   </span>
                 </div>
                 <div className="space-y-2">

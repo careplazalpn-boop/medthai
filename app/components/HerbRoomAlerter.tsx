@@ -77,10 +77,10 @@ export default function HerbRoomAlerter() {
           el.preload = "auto";
           el.volume = 0;
           audioElRef.current = el;
+          const done = () => setTimeout(() => { try { el.pause(); } catch {} el.volume = 1; el.currentTime = 0; }, 200);
           const p = el.play();
-          if (p && typeof p.then === "function") {
-            p.then(() => { el.pause(); el.volume = 1; el.currentTime = 0; }).catch(() => {});
-          }
+          if (p && typeof p.then === "function") p.then(done).catch(done);
+          else done();
         } catch { /* ignore */ }
       } catch { /* ignore */ }
     };
@@ -117,6 +117,7 @@ export default function HerbRoomAlerter() {
       const el = audioElRef.current;
       if (el) {
         try {
+          el.volume = 1;
           el.currentTime = 0;
           const p = el.play();
           if (p && p.catch) p.catch(() => {});

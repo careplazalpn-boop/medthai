@@ -58,6 +58,7 @@ interface Session {
   patient_name: string;
   id_card_number: string;
   phone: string;
+  entitlement?: string;
   total_rounds: number;
   status: "active" | "completed" | "cancelled";
   created_by: string;
@@ -114,6 +115,38 @@ function formatThaiDateLong(iso: string) {
     weekday: "long", day: "numeric", month: "long", year: "numeric",
     timeZone: "Asia/Bangkok",
   }).format(new Date(y, m - 1, d, 12, 0, 0));
+}
+
+// สิทธิการรักษาพยาบาล
+const ENTITLEMENT_OPTIONS = [
+  { value: "direct_central", label: "เบิกตรงกรมบัญชีกลาง", badge: "bg-sky-100 text-sky-800 border-sky-300", dot: "bg-sky-500", select: "border-sky-400 text-sky-800 focus:ring-sky-400" },
+  { value: "direct_local", label: "เบิกตรง อปท.", badge: "bg-indigo-100 text-indigo-800 border-indigo-300", dot: "bg-indigo-500", select: "border-indigo-400 text-indigo-800 focus:ring-indigo-400" },
+  { value: "uc", label: "บัตรทอง UC", badge: "bg-amber-100 text-amber-800 border-amber-300", dot: "bg-amber-500", select: "border-amber-400 text-amber-800 focus:ring-amber-400" },
+  { value: "paid", label: "ชำระเงิน", badge: "bg-emerald-100 text-emerald-800 border-emerald-300", dot: "bg-emerald-500", select: "border-emerald-400 text-emerald-800 focus:ring-emerald-400" },
+];
+const ENTITLEMENT_LABEL: Record<string, string> = Object.fromEntries(
+  ENTITLEMENT_OPTIONS.map(o => [o.value, o.label])
+);
+const ENTITLEMENT_BADGE: Record<string, string> = Object.fromEntries(
+  ENTITLEMENT_OPTIONS.map(o => [o.value, o.badge])
+);
+const ENTITLEMENT_DOT: Record<string, string> = Object.fromEntries(
+  ENTITLEMENT_OPTIONS.map(o => [o.value, o.dot])
+);
+const ENTITLEMENT_SELECT: Record<string, string> = Object.fromEntries(
+  ENTITLEMENT_OPTIONS.map(o => [o.value, o.select])
+);
+function entitlementLabel(v?: string | null) {
+  return ENTITLEMENT_LABEL[v || ""] || "ไม่ระบุ";
+}
+function entitlementBadgeClass(v?: string | null) {
+  return ENTITLEMENT_BADGE[v || ""] || "bg-gray-100 text-gray-600 border-gray-300";
+}
+function entitlementDotClass(v?: string | null) {
+  return ENTITLEMENT_DOT[v || ""] || "bg-gray-400";
+}
+function entitlementSelectClass(v?: string | null) {
+  return ENTITLEMENT_SELECT[v || ""] || "border-gray-300 text-gray-700 focus:ring-gray-400";
 }
 
 function sessionStatusBadge(s: Session["status"]) {
@@ -714,6 +747,7 @@ export default function HerbRoomPage() {
   const [searched, setSearched] = useState(false);
   const [patient, setPatient] = useState<PatientResult | null>(null);
   const [serviceDateInput, setServiceDateInput] = useState(todayTH());
+  const [entitlement, setEntitlement] = useState("paid");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [formOk, setFormOk] = useState("");
@@ -798,6 +832,7 @@ export default function HerbRoomPage() {
           patient_name: patient.name,
           id_card_number: patient.id_card_number,
           phone: patient.phone,
+          entitlement,
           service_date: serviceDateInput,
           created_by: user?.name || "admin",
         }),
@@ -807,6 +842,7 @@ export default function HerbRoomPage() {
         setFormOk("บันทึกบริการเรียบร้อยแล้ว");
         setPatient(null);
         setServiceDateInput(todayTH());
+        setEntitlement("paid");
         setTab("dashboard");
         setServiceDate(serviceDateInput);
         window.dispatchEvent(new Event("herb-room-data-changed"));
@@ -899,6 +935,26 @@ export default function HerbRoomPage() {
       });
       const data = await res.json();
       if (!data?.success) alert(data?.message || "ลบไม่สำเร็จ");
+      window.dispatchEvent(new Event("herb-room-data-changed"));
+      fetchDashboard(serviceDate);
+    } catch {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setBusySession(null);
+    }
+  };
+
+  // อัปเดตสิทธิการรักษาพยาบาลของเซสชัน
+  const updateEntitlement = async (sessionId: number, value: string) => {
+    setBusySession(sessionId);
+    try {
+      const res = await fetch("/api/herb-room/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_entitlement", session_id: sessionId, entitlement: value }),
+      });
+      const data = await res.json();
+      if (!data?.success) alert(data?.message || "อัปเดตสิทธิไม่สำเร็จ");
       window.dispatchEvent(new Event("herb-room-data-changed"));
       fetchDashboard(serviceDate);
     } catch {
@@ -1081,6 +1137,36 @@ export default function HerbRoomPage() {
               </div>
             </div>
 
+            {/* step 3: สิทธิการรักษาพยาบาล */}
+            <div>
+              <h2 className="font-semibold text-gray-800 mb-2 flex items-center gap-1">
+                <UserCheck className="w-4 h-4" /> 3. สิทธิการรักษาพยาบาล
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {ENTITLEMENT_OPTIONS.map(opt => (
+                  <label
+                    key={opt.value}
+                    className={`flex items-center gap-2 px-3 py-2.5 rounded-lg border cursor-pointer text-sm font-semibold transition ${
+                      entitlement === opt.value
+                        ? "border-emerald-500 bg-emerald-50 text-emerald-800"
+                        : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"
+                    }`}
+                  >
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dot}`} />
+                    <input
+                      type="radio"
+                      name="entitlement"
+                      value={opt.value}
+                      checked={entitlement === opt.value}
+                      onChange={e => setEntitlement(e.target.value)}
+                      className="accent-emerald-600"
+                    />
+                    {opt.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+
             {formError && <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">{formError}</p>}
             {formOk && <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-3 py-2">{formOk}</p>}
 
@@ -1177,6 +1263,24 @@ export default function HerbRoomPage() {
                           <div className="text-xs text-gray-500 mt-0.5">
                             HN: {s.hn || "-"} {s.id_card_number ? `· บัตร: ${s.id_card_number}` : ""} {s.phone ? `· ${s.phone}` : ""}
                             {" · "}{s.total_rounds} รอบ{ s.created_by ? ` · โดย ${s.created_by}` : ""}
+                          </div>
+                          <div className="mt-1 flex items-center gap-1.5 text-xs">
+                            <span className="text-gray-500">สิทธิ:</span>
+                            {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() ? (
+                              <select
+                                value={s.entitlement || ""}
+                                onChange={e => { if (e.target.value) updateEntitlement(s.id, e.target.value); }}
+                                disabled={busySession === s.id}
+                                className={`border rounded px-1.5 py-0.5 text-xs bg-white focus:outline-none focus:ring-2 disabled:opacity-50 ${entitlementSelectClass(s.entitlement)}`}
+                              >
+                                <option value="">เลือกสิทธิ</option>
+                                {ENTITLEMENT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                              </select>
+                            ) : (
+                              <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${entitlementBadgeClass(s.entitlement)}`}>
+                                {entitlementLabel(s.entitlement)}
+                              </span>
+                            )}
                           </div>
                           </div>
                         </div>

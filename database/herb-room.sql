@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS herb_room_sessions (
   patient_name    VARCHAR(255) NOT NULL,                -- ชื่อ-สกุลที่แสดง
   id_card_number  VARCHAR(30)  NULL,                    -- เลขบัตรประชาชน (ถ้ามี)
   phone           VARCHAR(50)  NULL,
+  entitlement     VARCHAR(50)  NULL COMMENT 'สิทธิการรักษาพยาบาล: direct_central, direct_local, uc, paid',
   total_rounds    INT          NOT NULL DEFAULT 1,      -- จำนวนรอบที่จอง
   status          ENUM('active','completed','cancelled') NOT NULL DEFAULT 'active',
   created_by      VARCHAR(100) NULL,                    -- ชื่อ admin ผู้บันทึก

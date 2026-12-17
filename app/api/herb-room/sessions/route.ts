@@ -23,6 +23,7 @@ function todayTH(): string {
 }
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const ENTITLEMENTS = ["direct_central", "direct_local", "uc", "paid"];
 
 export async function POST(req: NextRequest) {
   try {
@@ -98,11 +99,44 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // ---- action: อัปเดตสิทธิการรักษาพยาบาลของเซสชัน ----
+    if (String(body?.action || "") === "update_entitlement") {
+      const sessionId = Number(body?.session_id);
+      const entitlement = String(body?.entitlement || "").trim();
+      if (!Number.isInteger(sessionId) || sessionId <= 0) {
+        return NextResponse.json({ success: false, message: "session_id ไม่ถูกต้อง" }, { status: 400 });
+      }
+      if (!ENTITLEMENTS.includes(entitlement)) {
+        return NextResponse.json({ success: false, message: "สิทธิการรักษาพยาบาลไม่ถูกต้อง" }, { status: 400 });
+      }
+      const [rows]: any = await pool.query(
+        `SELECT id, status, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date
+         FROM herb_room_sessions WHERE id = ?`,
+        [sessionId]
+      );
+      if (!rows.length) {
+        return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
+      }
+      if (rows[0].status === "cancelled") {
+        return NextResponse.json({ success: false, message: "ไม่สามารถแก้ไขสิทธิของรายการที่ยกเลิกแล้ว" }, { status: 409 });
+      }
+      // ✅ ห้ามแก้ไขย้อนหลัง — รับเฉพาะวันนี้หรืออนาคต
+      if (String(rows[0].service_date) < todayTH()) {
+        return NextResponse.json({ success: false, message: "ไม่สามารถแก้ไขสิทธิย้อนหลังได้" }, { status: 400 });
+      }
+      await pool.query(
+        `UPDATE herb_room_sessions SET entitlement = ? WHERE id = ?`,
+        [entitlement, sessionId]
+      );
+      return NextResponse.json({ success: true });
+    }
+
     const {
       hn = "",
       patient_name = "",
       id_card_number = "",
       phone = "",
+      entitlement = "",
       service_date = "",
       total_rounds,
       rounds,
@@ -123,6 +157,7 @@ export async function POST(req: NextRequest) {
     if (!String(created_by).trim()) {
       return NextResponse.json({ success: false, message: "ไม่พบข้อมูลผู้บันทึก" }, { status: 400 });
     }
+    const entitlementVal = ENTITLEMENTS.includes(String(entitlement).trim()) ? String(entitlement).trim() : null;
 
     const conn = await pool.getConnection();
     try {
@@ -158,14 +193,15 @@ export async function POST(req: NextRequest) {
 
       const [ins]: any = await conn.query(
         `INSERT INTO herb_room_sessions
-           (service_date, hn, patient_name, id_card_number, phone, total_rounds, status, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, 'active', ?)`,
+           (service_date, hn, patient_name, id_card_number, phone, entitlement, total_rounds, status, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
         [
           serviceDate,
           String(hn).trim() || null,
           String(patient_name).trim(),
           String(id_card_number).trim() || null,
           String(phone).trim() || null,
+          entitlementVal,
           0, // ยังไม่มีรอบ — เพิ่มภายหลังผ่าน add_rounds
           String(created_by).trim(),
         ]

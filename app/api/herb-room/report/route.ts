@@ -61,6 +61,7 @@ export async function GET(req: NextRequest) {
                          = CONVERT(s.patient_name USING utf8mb4) COLLATE utf8mb4_general_ci
                    LIMIT 1)) AS id_card_number,
                 s.phone,
+                s.entitlement,
                 s.total_rounds, s.status, s.created_by,
                 COALESCE(u.sex,'') AS sex,
                 (SELECT COUNT(*) FROM herb_room_rounds r WHERE r.session_id=s.id) AS rounds_count

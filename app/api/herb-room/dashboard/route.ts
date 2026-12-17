@@ -40,7 +40,7 @@ export async function GET(req: NextRequest) {
     const [sessionRows, roundRows]: any = await Promise.all([
       pool.query(
         `SELECT id, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, hn, patient_name, id_card_number, phone,
-                total_rounds, status, created_by, created_at
+                entitlement, total_rounds, status, created_by, created_at
          FROM herb_room_sessions s
          WHERE service_date = ?
          ORDER BY created_at DESC`,
@@ -105,6 +105,7 @@ export async function GET(req: NextRequest) {
       patient_name: s.patient_name,
       id_card_number: s.id_card_number || "",
       phone: s.phone || "",
+      entitlement: s.entitlement || "",
       total_rounds: s.total_rounds,
       status: s.status,
       created_by: s.created_by || "",

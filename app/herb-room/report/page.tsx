@@ -19,6 +19,24 @@ function formatThaiDate(iso: string) {
   return `${p(d)}/${p(m)}/${y + 543}`;
 }
 const SEX_LABEL: Record<string, string> = { male: "ชาย", female: "หญิง", unknown: "ไม่ระบุ" };
+const ENTITLEMENT_LABEL: Record<string, string> = {
+  direct_central: "เบิกตรงกรมบัญชีกลาง",
+  direct_local: "เบิกตรง อปท.",
+  uc: "บัตรทอง UC",
+  paid: "ชำระเงิน",
+};
+const ENTITLEMENT_BADGE: Record<string, string> = {
+  direct_central: "bg-sky-100 text-sky-800 border-sky-300",
+  direct_local: "bg-indigo-100 text-indigo-800 border-indigo-300",
+  uc: "bg-amber-100 text-amber-800 border-amber-300",
+  paid: "bg-emerald-100 text-emerald-800 border-emerald-300",
+};
+function entitlementLabel(v?: string | null) {
+  return ENTITLEMENT_LABEL[v || ""] || "ไม่ระบุ";
+}
+function entitlementBadgeClass(v?: string | null) {
+  return ENTITLEMENT_BADGE[v || ""] || "bg-gray-100 text-gray-600 border-gray-300";
+}
 
 export default function HerbRoomReportPage() {
   const router = useRouter();
@@ -54,6 +72,7 @@ export default function HerbRoomReportPage() {
         "เลขบัตรประชาชน": r.id_card_number || "-",
         "เพศ": sexLabel(r.sex),
         "จำนวนรอบ": r.rounds_count,
+        "สิทธิการรักษา": entitlementLabel(r.entitlement),
         "รายละเอียดรอบ": (r.rounds || []).map((x: any) =>
           `รอบ${x.round_no}: ${x.planned_in}-${x.planned_out}` +
           (x.actual_in ? ` เข้า${x.actual_in}` : "") +
@@ -171,13 +190,14 @@ export default function HerbRoomReportPage() {
                       <th className="px-4 py-3 text-left">HN / บัตร</th>
                       <th className="px-4 py-3 text-center">เพศ</th>
                       <th className="px-4 py-3 text-center">รอบ</th>
+                      <th className="px-4 py-3 text-center">สิทธิการรักษา</th>
                       <th className="px-4 py-3 text-center">สถานะ</th>
                       <th className="px-4 py-3 text-left">บันทึกโดย</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
                     {(data?.sessions || []).length === 0 && (
-                      <tr><td colSpan={8} className="px-4 py-10 text-center text-gray-500">ไม่มีข้อมูลในช่วงที่เลือก</td></tr>
+                      <tr><td colSpan={9} className="px-4 py-10 text-center text-gray-500">ไม่มีข้อมูลในช่วงที่เลือก</td></tr>
                     )}
                     {(data?.sessions || []).map((r: any, idx: number) => (
                       <Fragment key={r.id}>
@@ -190,6 +210,11 @@ export default function HerbRoomReportPage() {
                         <td className="px-4 py-3 text-center">{r.sex ? SEX_LABEL[["1","ชาย","M","m","male"].includes(String(r.sex)) ? "male" : ["2","หญิง","F","f","female"].includes(String(r.sex)) ? "female" : "unknown"] || "-" : "-"}</td>
                         <td className="px-4 py-3 text-center font-semibold">{r.rounds_count}</td>
                         <td className="px-4 py-3 text-center">
+                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${entitlementBadgeClass(r.entitlement)}`}>
+                            {entitlementLabel(r.entitlement)}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-center">
                           <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${
                             r.status === "completed" ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                             : r.status === "cancelled" ? "bg-gray-100 text-gray-500 border-gray-300"
@@ -201,7 +226,7 @@ export default function HerbRoomReportPage() {
                       </tr>
                       {expandedId === r.id && (
                         <tr className="bg-emerald-50/40">
-                          <td colSpan={8} className="px-6 py-3">
+                          <td colSpan={9} className="px-6 py-3">
                             <div className="text-xs font-bold text-emerald-800 mb-1.5">รายละเอียดรอบการให้บริการ</div>
                             <div className="flex flex-wrap gap-2">
                               {(r.rounds || []).length === 0 && <span className="text-xs text-gray-400">ไม่มีรอบ</span>}

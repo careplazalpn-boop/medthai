@@ -59,6 +59,8 @@ interface Session {
   id_card_number: string;
   phone: string;
   entitlement?: string;
+  rest_until?: string | null; // "YYYY-MM-DD HH:MM" เวลาไทย — เวลาที่ต้องแจ้งเตือนเพิ่มรอบ
+  rest_due?: boolean;         // ครบเวลาพักแล้ว
   total_rounds: number;
   status: "active" | "completed" | "cancelled";
   created_by: string;
@@ -149,12 +151,42 @@ function entitlementSelectClass(v?: string | null) {
   return ENTITLEMENT_SELECT[v || ""] || "border-gray-300 text-gray-700 focus:ring-gray-400";
 }
 
+// เวลาที่เหลือของการพักคอย (นาที) — เทียบเป็นเวลาไทยทั้งคู่
+function restMinutesLeft(restUntil: string): number {
+  const m = restUntil.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return 0;
+  const target = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  const nowTH = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const now = new Date(nowTH.getFullYear(), nowTH.getMonth(), nowTH.getDate(), nowTH.getHours(), nowTH.getMinutes()).getTime();
+  return Math.max(0, Math.round((target - now) / 60000));
+}
+
 function sessionStatusBadge(s: Session["status"]) {
   switch (s) {
     case "completed": return { text: "เสร็จสิ้น", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
     case "cancelled": return { text: "ยกเลิก", cls: "bg-gray-200 text-gray-600 border-gray-300" };
-    default: return { text: "กำลังให้บริการ", cls: "bg-blue-100 text-blue-800 border-blue-300" };
+    default: return { text: "ให้บริการอยู่", cls: "bg-blue-100 text-blue-800 border-blue-300" };
   }
+}
+
+// คำแนะนำ "ขั้นตอนถัดไป" ของแต่ละเซสชัน — บอกชัดว่าตอนนี้ควรกดอะไร (เฉพาะวันนี้/อนาคต ที่ยังไม่ยกเลิก)
+function nextStepHint(s: Session): string | null {
+  if (s.status === "cancelled" || s.service_date < todayTH()) return null;
+  if (s.rest_due) return "ถึงเวลาเข้ารอบต่อไป — กด \"เพิ่มรอบ\" แล้วเลือกเวลาอบ";
+  const pending = s.rounds.filter(r => r.status === "scheduled" || r.status === "in_service");
+  if (pending.length) {
+    const r = pending.reduce((a, b) => (a.round_no <= b.round_no ? a : b));
+    // รอบ "รอเลือกเวลาอบ" (สร้างล่วงหน้าตอนตั้งเวลาพัก) → ให้เลือก 10/15 ตอนถึงเวลา
+    if (r.status === "scheduled" && r.planned_in === r.planned_out) {
+      return `รอบ ${r.round_no} เข้ารับบริการ ${r.planned_in} — เมื่อถึงเวลาให้เลือกเวลานึ่ง 10/15 นาที`;
+    }
+    if (r.status === "in_service") return `รอบ ${r.round_no} กำลังให้บริการ — กด "สิ้นสุดบริการ" เมื่อครบเวลา`;
+    return r.alert === "due_out"
+      ? `รอบ ${r.round_no} เลยเวลานัดแล้ว — กด "เข้าใช้บริการ" ได้เลย`
+      : `รอบ ${r.round_no} รอเข้า ${r.planned_in} — กด "เข้าใช้บริการ" เมื่อนัดถึงเวลา`;
+  }
+  if (s.rounds.length === 0) return "ยังไม่มีรอบ — กด \"เพิ่มรอบ\" เพื่อเริ่มบริการ";
+  return "ครบทุกรอบแล้ว — กด \"เพิ่มรอบ\" หากต้องการอบต่อ";
 }
 
 function roundStatusBadge(r: Round) {
@@ -339,6 +371,51 @@ function SignaturePad({ onChange, label }: { onChange: (v: string | null) => voi
         )}
       </div>
       {!expanded && <div className="mt-1">{clearBtn}</div>}
+    </div>
+  );
+}
+
+// ถามหลังยืนยันสิ้นสุดรอบ — ต้องการอบสมุนไพรต่อไหม + เลือกเวลาพักคอย
+function RestModal({ session, busy, onChoose, onClose }: {
+  session: Session;
+  busy: boolean;
+  onChoose: (m: number | "now" | null) => void;
+  onClose: () => void;
+}) {
+  const btn = "w-full py-2.5 rounded-xl text-sm font-bold transition disabled:opacity-50 flex items-center justify-center gap-2";
+  return (
+    <div className="fixed inset-0 z-[900] bg-black/50 flex items-center justify-center p-3" onClick={onClose}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+        <div className="bg-gradient-to-r from-sky-600 to-blue-600 px-5 py-4 rounded-t-2xl">
+          <div className="text-white font-extrabold flex items-center gap-2"><Clock className="w-5 h-5" /> อบสมุนไพรรอบต่อไป?</div>
+          <div className="text-sky-100 text-xs mt-0.5">{session.patient_name} · {formatThaiDate(session.service_date)}</div>
+        </div>
+        <div className="p-5">
+          <p className="text-sm text-gray-700 mb-4">ผู้รับบริการต้องการอบสมุนไพรรอบต่อไปหรือไม่?</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => onChoose(5)} disabled={busy}
+              className={`${btn} bg-sky-100 text-sky-800 border border-sky-300 hover:bg-sky-200`}>
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />} พัก 5 นาที
+            </button>
+            <button onClick={() => onChoose(10)} disabled={busy}
+              className={`${btn} bg-sky-100 text-sky-800 border border-sky-300 hover:bg-sky-200`}>
+              {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Clock className="w-4 h-4" />} พัก 10 นาที
+            </button>
+            <button onClick={() => onChoose("now")} disabled={busy}
+              className={`${btn} col-span-2 bg-emerald-600 text-white hover:bg-emerald-700`}>
+              <UserCheck className="w-4 h-4" /> เข้ารับบริการรอบต่อไปทันที (ไม่พัก)
+            </button>
+            <button onClick={() => onChoose(null)} disabled={busy}
+              className={`${btn} col-span-2 bg-gray-100 text-gray-600 border border-gray-300 hover:bg-gray-200`}>
+              สิ้นสุดบริการวันนี้ (ไม่อบต่อ)
+            </button>
+          </div>
+          <p className="text-[11px] text-gray-400 mt-3 text-center leading-relaxed">
+            ระบบจะเพิ่มรอบถัดไปให้ทันที — เมื่อครบเวลาพักจะมีเสียงแจ้งเตือน<br />
+            ให้เข้ารับบริการและเลือกเวลานึ่ง 10 หรือ 15 นาที
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -754,11 +831,14 @@ export default function HerbRoomPage() {
 
   // add-rounds / cancel UI state
   const [addRoundFor, setAddRoundFor] = useState<number | null>(null);
+  // session ที่เปิดฟอร์มเพิ่มรอบจากสถานะ "ครบเวลาพัก" → เลือกเวลาแล้วเข้ารับบริการทันที (ไม่ต้องกดเข้าใช้อีกรอบ)
+  const [restContinueFor, setRestContinueFor] = useState<number | null>(null);
   const [busySession, setBusySession] = useState<number | null>(null);
   const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
   const [dashPage, setDashPage] = useState(1);
   const [dashLimit, setDashLimit] = useState(10);
   const [assessFor, setAssessFor] = useState<Session | null>(null);
+  const [restFor, setRestFor] = useState<Session | null>(null); // modal ถามรอบต่อไปหลัง finish
 
   // ---------- data ----------
   const fetchDashboard = useCallback(async (date: string) => {
@@ -868,7 +948,15 @@ export default function HerbRoomPage() {
         body: JSON.stringify({ round_id: roundId, action }),
       });
       const data = await res.json();
-      if (!data?.success) alert(data?.message || "ดำเนินการไม่สำเร็จ");
+      if (!data?.success) {
+        alert(data?.message || "ดำเนินการไม่สำเร็จ");
+      } else if (action === "finish") {
+        // ถามต่อว่าต้องการอบสมุนไพรรอบต่อไปไหม (เฉพาะบริการวันนี้/อนาคตที่ยังไม่ยกเลิก)
+        const sess = sessions.find(s => s.rounds.some(r => r.id === roundId));
+        if (sess && (sess.status === "active" || sess.status === "completed") && sess.service_date >= todayTH()) {
+          setRestFor(sess);
+        }
+      }
       window.dispatchEvent(new Event("herb-room-data-changed"));
       fetchDashboard(serviceDate);
     } catch {
@@ -878,18 +966,86 @@ export default function HerbRoomPage() {
     }
   };
 
+  // เลือกจาก modal หลัง finish: พัก 5/10 นาที / เพิ่มรอบทันที / ไม่ต้องการ
+  const chooseRest = async (minutes: number | "now" | null) => {
+    if (!restFor) return;
+    if (minutes === "now") {
+      setAddRoundFor(restFor.id); // เด้งไปเลือกเวลาอบ 10/15 นาทีเหมือนเดิม — เข้ารับบริการทันทีหลังเลือก
+      setRestContinueFor(restFor.id);
+      setRestFor(null);
+      return;
+    }
+    setBusySession(restFor.id);
+    try {
+      // เลือกพัก 5/10 นาที → เพิ่มรอบล่วงหน้าเลย (รอเลือกเวลาอบตอนครบเวลา) แล้วค่อยตั้งเวลาพัก
+      if (typeof minutes === "number" && minutes > 0) {
+        const addRes = await fetch("/api/herb-room/rounds", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "add_rounds", session_id: restFor.id, pending: true, start_in_minutes: minutes }),
+        });
+        const addData = await addRes.json();
+        if (!addData?.success) alert(addData?.message || "เพิ่มรอบไม่สำเร็จ");
+      }
+      const res = await fetch("/api/herb-room/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_rest", session_id: restFor.id, rest_minutes: minutes ?? 0 }),
+      });
+      const data = await res.json();
+      if (!data?.success) alert(data?.message || "ตั้งเวลาพักไม่สำเร็จ");
+      window.dispatchEvent(new Event("herb-room-data-changed"));
+      fetchDashboard(serviceDate);
+    } catch {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setBusySession(null);
+      setRestFor(null);
+    }
+  };
+
+  // ยกเลิกเวลาพักคอย (กด x บนแถบแจ้งเตือนในการ์ด)
+  const clearRest = async (sessionId: number) => {
+    setBusySession(sessionId);
+    try {
+      const res = await fetch("/api/herb-room/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "set_rest", session_id: sessionId, rest_minutes: 0 }),
+      });
+      const data = await res.json();
+      if (!data?.success) alert(data?.message || "ยกเลิกเวลาพักไม่สำเร็จ");
+      window.dispatchEvent(new Event("herb-room-data-changed"));
+      fetchDashboard(serviceDate);
+    } catch {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setBusySession(null);
+    }
+  };
+
+  // เปิด/ปิดฟอร์มเพิ่มรอบ — ถ้าเปิดจากสถานะครบเวลาพัก จะล้าง rest_until (หยุดเสียง) และเข้ารับบริการทันทีหลังเลือกเวลา
+  const toggleAddRound = (s: Session) => {
+    const opening = addRoundFor !== s.id;
+    setAddRoundFor(opening ? s.id : null);
+    setRestContinueFor(opening && s.rest_due ? s.id : null);
+    if (opening && s.rest_due) clearRest(s.id);
+  };
+
   // เพิ่มรอบให้เซสชันเดิม — เวลาเริ่ม = ตอนนี้, เลือกอบ 10 หรือ 15 นาที
-  const addRound = async (sessionId: number, duration: 10 | 15) => {
+  // autoEnter=true (ต่อจากเวลาพัก/"เพิ่มรอบทันที") → รอบใหม่เข้ารับบริการทันที ไม่ต้องกด "เข้าใช้บริการ" ซ้ำ
+  const addRound = async (sessionId: number, duration: 10 | 15, autoEnter = false) => {
     setBusySession(sessionId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "add_rounds", session_id: sessionId, duration }),
+        body: JSON.stringify({ action: "add_rounds", session_id: sessionId, duration, ...(autoEnter ? { auto_enter: true } : {}) }),
       });
       const data = await res.json();
       if (data?.success) {
         setAddRoundFor(null);
+        setRestContinueFor(null);
         window.dispatchEvent(new Event("herb-room-data-changed"));
         fetchDashboard(serviceDate);
       } else {
@@ -899,6 +1055,31 @@ export default function HerbRoomPage() {
       alert("เกิดข้อผิดพลาด");
     } finally {
       setBusySession(null);
+    }
+  };
+
+  // เข้ารับบริการรอบที่ "รอเลือกเวลาอบ" (pending) — เลือก 10/15 นาทีแล้วเข้าใช้บริการทันที
+  const enterWithDuration = async (roundId: number, duration: 10 | 15) => {
+    setBusyRound(roundId);
+    try {
+      const res = await fetch("/api/herb-room/rounds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ round_id: roundId, action: "enter", duration }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        setAddRoundFor(null);
+        setRestContinueFor(null);
+        window.dispatchEvent(new Event("herb-room-data-changed"));
+        fetchDashboard(serviceDate);
+      } else {
+        alert(data?.message || "เข้ารับบริการไม่สำเร็จ");
+      }
+    } catch {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setBusyRound(null);
     }
   };
 
@@ -974,6 +1155,30 @@ export default function HerbRoomPage() {
   // นับ alert ทั้งหมด (admin ทุกคนได้ยินแจ้งเตือน ไม่จำกัดเฉพาะผู้บันทึก)
   const alertCount = useMemo(
     () => sessions.reduce((n, s) => n + s.rounds.filter(r => r.alert).length, 0),
+    [sessions]
+  );
+
+  // สรุปสิ่งที่ต้องดำเนินการวันนี้ — แสดงเป็น chips เหนือรายการ
+  const dashStats = useMemo(() => {
+    let enter = 0, service = 0, due = 0, rest = 0;
+    for (const s of sessions) {
+      if (s.rest_due) rest++;
+      for (const r of s.rounds) {
+        // รอบ "รอเลือกเวลาอบ" (planned_out=planned_in) นับรวมใน rest ไม่ใช่รอเข้า/ครบเวลา
+        const isPending = r.status === "scheduled" && r.planned_in === r.planned_out;
+        if (r.status === "scheduled" && !isPending) enter++;
+        else if (r.status === "in_service") service++;
+        if (r.alert === "due_out" && !isPending) due++;
+      }
+    }
+    return { enter, service, due, rest };
+  }, [sessions]);
+
+  // คิว "รอเข้ารอบต่อไป" — session ที่ตั้งเวลาพักไว้ เรียงตามเวลาที่ครบก่อนขึ้นก่อน
+  const restQueue = useMemo(
+    () => sessions
+      .filter(s => s.rest_until && (s.status === "active" || s.status === "completed") && s.service_date >= todayTH())
+      .sort((a, b) => String(a.rest_until).localeCompare(String(b.rest_until))),
     [sessions]
   );
 
@@ -1236,6 +1441,61 @@ export default function HerbRoomPage() {
               </div>
             ) : (
               <div className="space-y-4">
+                {/* แถบบนสุด: คิวรอเข้ารอบต่อไป (ครบเวลาขึ้นก่อน) — สถานะ + เวลาที่ต้องดำเนินการ */}
+                {restQueue.length > 0 && (
+                  <div className="bg-white rounded-xl shadow overflow-hidden border border-sky-200">
+                    <div className="px-4 py-2 bg-sky-600 text-white text-xs font-bold flex items-center gap-2">
+                      <Clock className="w-4 h-4" /> รอเข้ารับบริการรอบต่อไป ({restQueue.length})
+                    </div>
+                    <div className="divide-y divide-gray-100">
+                      {restQueue.map(s => (
+                        <div key={s.id} className={`px-4 py-2.5 flex flex-wrap items-center gap-2 text-sm ${s.rest_due ? "bg-emerald-50" : "bg-sky-50/60"}`}>
+                          <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span className="font-bold text-gray-800">{s.patient_name}</span>
+                          <span className="text-xs text-gray-500">HN: {s.hn || "-"}</span>
+                          {s.rest_due ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600 text-white animate-pulse">
+                              <BellRing className="w-3 h-3" /> ถึงเวลาเข้ารอบต่อไป — แจ้งเตือนแล้ว
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300">
+                              <Clock className="w-3 h-3" /> รออีกประมาณ {restMinutesLeft(s.rest_until || "")} นาที
+                            </span>
+                          )}
+                          <button
+                            onClick={() => toggleAddRound(s)}
+                            disabled={busySession === s.id}
+                            className={`ml-auto px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 disabled:opacity-50 ${
+                              s.rest_due ? "bg-emerald-600 hover:bg-emerald-700 animate-pulse" : "bg-sky-600 hover:bg-sky-700"
+                            }`}
+                          >
+                            {busySession === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
+                            เข้ารับบริการรอบต่อไป
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {/* สรุปสิ่งที่ต้องดำเนินการ + legend สถานะรอบ */}
+                {(dashStats.enter + dashStats.service + dashStats.due + dashStats.rest) > 0 && (
+                  <div className="bg-white rounded-xl shadow px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                      <span className="text-gray-500 mr-1">ต้องดำเนินการ:</span>
+                      {dashStats.enter > 0 && <span className="px-2 py-0.5 rounded-full bg-gray-100 text-gray-700 border border-gray-300">รอเข้า {dashStats.enter}</span>}
+                      {dashStats.service > 0 && <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 border border-orange-300">กำลังบริการ {dashStats.service}</span>}
+                      {dashStats.due > 0 && <span className="px-2 py-0.5 rounded-full bg-red-600 text-white border border-red-700 animate-pulse">ครบเวลา {dashStats.due}</span>}
+                      {dashStats.rest > 0 && <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">รอเพิ่มรอบ {dashStats.rest}</span>}
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400">
+                      <span className="font-semibold text-gray-500">สถานะรอบ:</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-gray-400" />รอเข้า</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500" />กำลังให้บริการ</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />เสร็จแล้ว</span>
+                      <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-red-400" />ยกเลิก</span>
+                    </div>
+                  </div>
+                )}
                 {pagedSessions.map((s, sIdx) => {
                   // เลขลำดับเรียงจากมากไปน้อย — รายการใหม่สุดได้เลขสูงสุด คงที่ไม่ขยับ
                   const rowNo = sortedSessions.length - ((safeDashPage - 1) * dashLimit + sIdx);
@@ -1317,10 +1577,10 @@ export default function HerbRoomPage() {
                           {(s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
                             <>
                               <button
-                                onClick={() => setAddRoundFor(addRoundFor === s.id ? null : s.id)}
-                                className="px-3 py-1.5 border border-emerald-600 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 flex items-center gap-1"
+                                onClick={() => toggleAddRound(s)}
+                                className={`px-3 py-1.5 border border-emerald-600 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 flex items-center gap-1 ${s.rest_due ? "ring-2 ring-emerald-400 animate-pulse" : ""}`}
                               >
-                                <Plus className="w-3.5 h-3.5" /> เพิ่มรอบ
+                                <UserCheck className="w-3.5 h-3.5" /> {s.rest_due ? "เข้ารับบริการรอบต่อไป" : "เพิ่มรอบ"}
                               </button>
                               <button
                                 onClick={() => cancelSession(s.id, s.patient_name)}
@@ -1335,14 +1595,54 @@ export default function HerbRoomPage() {
                         </div>
                       </div>
 
+                      {/* คำแนะนำขั้นตอนถัดไป — บอกชัดว่าตอนนี้ควรกดอะไร */}
+                      {(() => {
+                        const hint = nextStepHint(s);
+                        if (!hint) return null;
+                        return (
+                          <div className="px-4 py-2 bg-blue-50/70 border-y border-blue-100 flex items-center gap-2 text-xs font-semibold text-blue-800">
+                            <ChevronRight className="w-4 h-4 shrink-0" />
+                            <span className="text-blue-500 font-bold shrink-0">ขั้นตอนถัดไป:</span>
+                            <span>{hint}</span>
+                          </div>
+                        );
+                      })()}
+
+                      {/* แถบเวลาพักคอยก่อนเพิ่มรอบ — เสร็จเวลาจะเปลี่ยนเป็นสีเขียว + เสียงแจ้งเตือน */}
+                      {s.rest_until && (s.status === "active" || s.status === "completed") && s.service_date >= todayTH() && (
+                        <div className={`px-4 py-2 flex flex-wrap items-center gap-2 text-xs font-semibold border-y ${
+                          s.rest_due
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                            : "bg-sky-50 border-sky-100 text-sky-800"
+                        }`}>
+                          {s.rest_due ? (
+                            <><BellRing className="w-4 h-4 animate-pulse" /> ถึงเวลาเข้ารอบต่อไป — กด "เพิ่มรอบ" เพื่อให้บริการ</>
+                          ) : (
+                            <><Clock className="w-4 h-4" /> รอเวลาเข้ารอบต่อไป — อีกประมาณ {restMinutesLeft(s.rest_until)} นาที</>
+                          )}
+                          <button
+                            onClick={() => clearRest(s.id)}
+                            disabled={busySession === s.id}
+                            title="ยกเลิกเวลาพัก"
+                            className="ml-auto p-1 text-gray-400 hover:text-red-500 disabled:opacity-50"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+
                       {/* inline form เพิ่มรอบ — เลือกเวลาอบ 10/15 นาที (เวลาเริ่ม = ตอนนี้) */}
                       {addRoundFor === s.id && (() => {
+                        // รอบ "รอเลือกเวลาอบ" ที่สร้างล่วงหน้าตอนตั้งเวลาพัก (planned_out = planned_in)
+                        const pendingRound = s.rounds.find(r => r.status === "scheduled" && r.planned_in === r.planned_out);
                         // ต้องประเมินก่อนเพิ่มรอบ: รอบ 1-3 ใช้ประเมินครั้งที่ 1-3 ตามลำดับ (server บังคับอีกชั้น)
                         const needAssess = Math.min(s.rounds.length + 1, 3);
                         const lackAssess = false && (s.assessment_count || 0) < needAssess; // ⚠️ ชั่วคราว: ไม่บังคับประเมินก่อนเพิ่มรอบ (ทดสอบ)
                         return (
                         <div className="px-4 py-3 bg-emerald-50 border-y border-emerald-100 flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-emerald-800">เพิ่มรอบใหม่ (เริ่มตอนนี้):</span>
+                          <span className="text-sm font-semibold text-emerald-800">
+                            {restContinueFor === s.id || pendingRound ? "เข้ารับบริการ — เลือกเวลานึ่ง:" : "เพิ่มรอบใหม่ (เริ่มตอนนี้):"}
+                          </span>
                           {lackAssess ? (
                             <span className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-300 rounded-lg px-3 py-1.5">
                               ต้องบันทึกแบบประเมินก่อน (ประเมินแล้ว {s.assessment_count || 0}/{needAssess} ครั้ง)
@@ -1351,14 +1651,14 @@ export default function HerbRoomPage() {
                           {([10, 15] as const).map(d => (
                             <button
                               key={d}
-                              onClick={() => addRound(s.id, d)}
-                              disabled={busySession === s.id || lackAssess}
+                              onClick={() => pendingRound ? enterWithDuration(pendingRound.id, d) : addRound(s.id, d, restContinueFor === s.id)}
+                              disabled={busySession === s.id || busyRound === pendingRound?.id || lackAssess}
                               className="px-4 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
                             >
                               {busySession === s.id ? <Loader2 className="w-3.5 h-3.5 animate-spin inline" /> : `อบ ${d} นาที`}
                             </button>
                           ))}
-                          <button onClick={() => setAddRoundFor(null)} className="px-3 py-1.5 text-gray-500 text-xs hover:text-gray-700">ปิด</button>
+                          <button onClick={() => { setAddRoundFor(null); setRestContinueFor(null); }} className="px-3 py-1.5 text-gray-500 text-xs hover:text-gray-700">ปิด</button>
                         </div>
                         );
                       })()}
@@ -1375,7 +1675,9 @@ export default function HerbRoomPage() {
                               <div className="w-14 text-sm font-bold text-gray-500">รอบ {r.round_no}</div>
                               <div className={`text-sm ${r.status === "cancelled" ? "line-through text-gray-400" : "text-gray-700"}`}>
                                 <Clock className="w-3.5 h-3.5 inline mr-1 text-gray-400" />
-                                {r.planned_in} – {r.planned_out}
+                                {r.planned_in === r.planned_out
+                                  ? <>รอเข้า {r.planned_in} <span className="text-[11px] text-sky-600 font-semibold">(ยังไม่ระบุเวลานึ่ง)</span></>
+                                  : <>{r.planned_in} – {r.planned_out}</>}
                               </div>
                               {r.actual_in && (
                                 <div className="text-xs text-gray-500">เข้า {r.actual_in}</div>
@@ -1393,22 +1695,25 @@ export default function HerbRoomPage() {
                               <div className="ml-auto flex gap-2">
                                 {r.status === "scheduled" && (
                                   <button
-                                    onClick={() => roundAction(r.id, "enter")}
+                                    // รอบ "รอเลือกเวลาอบ" (planned_out=planned_in) ต้องเลือก 10/15 นาทีก่อนเข้าใช้บริการ
+                                    onClick={() => r.planned_in === r.planned_out ? toggleAddRound(s) : roundAction(r.id, "enter")}
                                     disabled={busyRound === r.id}
+                                    title="บันทึกเวลาที่ผู้รับบริการเข้าห้องอบ"
                                     className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1"
                                   >
                                     {busyRound === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}
-                                    ยืนยันเข้าใช้บริการ
+                                    เข้าใช้บริการ
                                   </button>
                                 )}
                                 {r.status === "in_service" && (
                                   <button
                                     onClick={() => roundAction(r.id, "finish")}
                                     disabled={busyRound === r.id}
+                                    title="บันทึกเวลาที่ผู้รับบริการออกจากห้องอบ"
                                     className="px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 disabled:opacity-50 flex items-center gap-1"
                                   >
                                     {busyRound === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                                    ยืนยันสิ้นสุดบริการ
+                                    สิ้นสุดบริการ
                                   </button>
                                 )}
                                 {(r.status === "scheduled" || r.status === "in_service") &&
@@ -1478,6 +1783,15 @@ export default function HerbRoomPage() {
           </div>
         )}
       </div>
+
+      {restFor && (
+        <RestModal
+          session={restFor}
+          busy={busySession === restFor.id}
+          onChoose={chooseRest}
+          onClose={() => setRestFor(null)}
+        />
+      )}
 
       {assessFor && (
         <AssessmentModal

@@ -36,16 +36,27 @@ export async function POST(req: NextRequest) {
     const action = String(body?.action || "");
 
     // ================= add_rounds: เพิ่มรอบให้เซสชันเดิม =================
-    // body: { action:'add_rounds', session_id, duration: 10|15, count?: 1-10 }
+    // body: { action:'add_rounds', session_id, duration: 10|15, count?: 1-10, auto_enter?: bool }
+    //   หรือ { action:'add_rounds', session_id, pending:true, start_in_minutes:N }
+    //     → สร้างรอบ "รอเลือกเวลาอบ" ล่วงหน้า (planned_in = now+N นาที, planned_out = planned_in)
+    //       ใช้ตอนตั้งเวลาพัก 5/10 นาที — ครบเวลาค่อยเลือก 10/15 ตอนเข้ารับบริการ
     // เวลาเริ่ม (planned_in) = เวลาที่บันทึก, เวลาสิ้นสุด = +duration นาที
+    // auto_enter=true → รอบใหม่เป็น in_service ทันที (actual_in_at=now) สำหรับต่อรอบหลังเวลาพัก
     if (action === "add_rounds") {
       const sessionId = Number(body?.session_id);
       const duration = Number(body?.duration);
-      const count = Math.max(1, Math.min(MAX_ROUNDS, Number(body?.count) || 1));
+      const pending = body?.pending === true; // รอบรอเลือกเวลาอบ (planned_out = planned_in เป็น marker)
+      const count = pending ? 1 : Math.max(1, Math.min(MAX_ROUNDS, Number(body?.count) || 1));
+      const startInMin = Math.max(0, Math.min(240, Number(body?.start_in_minutes) || 0));
+      const autoEnter = !pending && body?.auto_enter === true;
       if (!Number.isInteger(sessionId) || sessionId <= 0) {
         return NextResponse.json({ success: false, message: "session_id ไม่ถูกต้อง" }, { status: 400 });
       }
-      if (duration !== 10 && duration !== 15) {
+      if (pending) {
+        if (startInMin < 1) {
+          return NextResponse.json({ success: false, message: "start_in_minutes ไม่ถูกต้อง" }, { status: 400 });
+        }
+      } else if (duration !== 10 && duration !== 15) {
         return NextResponse.json({ success: false, message: "กรุณาเลือกเวลานึ่ง 10 หรือ 15 นาที" }, { status: 400 });
       }
 
@@ -56,10 +67,13 @@ export async function POST(req: NextRequest) {
         const m = ((min % 1440) + 1440) % 1440;
         return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
       };
-      const slots = Array.from({ length: count }, (_, i) => ({
-        planned_in: toHHMM(baseMin + i * duration),
-        planned_out: toHHMM(baseMin + (i + 1) * duration),
-      }));
+      // pending → รอบเดียว เริ่มที่ now+start_in_minutes และยังไม่ระบุเวลาสิ้นสุด (รอเลือก 10/15 ตอนเข้ารับ)
+      const slots = pending
+        ? [{ planned_in: toHHMM(baseMin + startInMin), planned_out: toHHMM(baseMin + startInMin) }]
+        : Array.from({ length: count }, (_, i) => ({
+            planned_in: toHHMM(baseMin + i * duration),
+            planned_out: toHHMM(baseMin + (i + 1) * duration),
+          }));
 
       const conn = await pool.getConnection();
       try {
@@ -118,13 +132,13 @@ export async function POST(req: NextRequest) {
 
         for (const r of slots) {
           await conn.query(
-            `INSERT INTO herb_room_rounds (session_id, round_no, planned_in, planned_out, status)
-             VALUES (?, ?, ?, ?, 'scheduled')`,
-            [sessionId, roundNo++, r.planned_in, r.planned_out]
+            `INSERT INTO herb_room_rounds (session_id, round_no, planned_in, planned_out, status, actual_in_at)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [sessionId, roundNo++, r.planned_in, r.planned_out, autoEnter ? "in_service" : "scheduled", autoEnter ? nowTH() : null]
           );
         }
         await conn.query(
-          `UPDATE herb_room_sessions SET total_rounds = ?, status='active' WHERE id = ?`,
+          `UPDATE herb_room_sessions SET total_rounds = ?, status='active', rest_until=NULL WHERE id = ?`,
           [curCount + count, sessionId]
         );
         await conn.commit();
@@ -152,7 +166,7 @@ export async function POST(req: NextRequest) {
 
       // ดึงรอบพร้อมสถานะเซสชัน (กัน操作บนเซสชันที่ถูกยกเลิกแล้ว)
       const [roundRows]: any = await conn.query(
-        `SELECT r.id, r.session_id, r.status, s.status AS session_status,
+        `SELECT r.id, r.session_id, r.status, r.planned_in, s.status AS session_status,
                 DATE_FORMAT(s.service_date, '%Y-%m-%d') AS service_date
          FROM herb_room_rounds r
          INNER JOIN herb_room_sessions s ON s.id = r.session_id
@@ -188,7 +202,14 @@ export async function POST(req: NextRequest) {
         );
         const remain = Number(cntRows[0]?.c || 0);
         if (remain === 0) {
-          await conn.query(`UPDATE herb_room_sessions SET status='cancelled' WHERE id=?`, [round.session_id]);
+          // ✅ เหลือ 0 รอบ: คงสถานะ cancelled ไว้ถ้าเคยยกเลิกบริการจริง —
+          //    ไม่งั้น (active/completed) กลับเป็น active เพื่อให้เพิ่มรอบใหม่ได้
+          await conn.query(
+            `UPDATE herb_room_sessions
+             SET status = IF(status = 'cancelled', 'cancelled', 'active'), total_rounds = 0, rest_until = NULL
+             WHERE id = ?`,
+            [round.session_id]
+          );
         } else {
           await conn.query(`UPDATE herb_room_sessions SET total_rounds=? WHERE id=?`, [remain, round.session_id]);
           // ถ้าเหลือแต่ cancelled → completed; ถ้ายังมี scheduled/in_service → กลับเป็น active
@@ -226,6 +247,9 @@ export async function POST(req: NextRequest) {
           [roundId]
         );
 
+        // ยกเลิกรอบ → ล้างเวลาพักคอยด้วย (ถ้ามี) เพราะไม่มีรอบต่อไปให้รอแล้ว
+        await conn.query(`UPDATE herb_room_sessions SET rest_until=NULL WHERE id=?`, [round.session_id]);
+
         // ปรับสถานะเซสชัน: ทุกรอบยกเลิก → cancelled / ไม่มีรอบค้าง → completed
         const [sumRows]: any = await conn.query(
           `SELECT COUNT(*) AS total,
@@ -255,10 +279,20 @@ export async function POST(req: NextRequest) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "รอบนี้ถูกดำเนินการแล้ว" }, { status: 409 });
         }
-        await conn.query(
-          `UPDATE herb_room_rounds SET status='in_service', actual_in_at=? WHERE id=?`,
-          [nowTH(), roundId]
-        );
+        // duration=10|15 → รอบ "รอเลือกเวลาอบ" (planned_out=planned_in): คำนวณ planned_out = planned_in + duration
+        const dur = Number(body?.duration);
+        const sets = ["status='in_service'", "actual_in_at=?"];
+        const params: any[] = [nowTH()];
+        if (dur === 10 || dur === 15) {
+          const [ph, pm] = String(round.planned_in).slice(0, 5).split(":").map(Number);
+          const outMin = (((ph || 0) * 60 + (pm || 0) + dur) % 1440 + 1440) % 1440;
+          sets.push("planned_out=?");
+          params.push(`${String(Math.floor(outMin / 60)).padStart(2, "0")}:${String(outMin % 60).padStart(2, "0")}`);
+        }
+        params.push(roundId);
+        await conn.query(`UPDATE herb_room_rounds SET ${sets.join(", ")} WHERE id=?`, params);
+        // เข้ารับบริการแล้ว → ล้างเวลาพักคอย (ถ้ามี)
+        await conn.query(`UPDATE herb_room_sessions SET rest_until=NULL WHERE id=?`, [round.session_id]);
       } else {
         if (round.status !== "in_service") {
           await conn.rollback();

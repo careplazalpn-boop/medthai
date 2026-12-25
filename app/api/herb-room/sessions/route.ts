@@ -22,6 +22,13 @@ function todayTH(): string {
   return `${y}-${m}-${d}`;
 }
 
+// DATETIME เวลาไทย (Asia/Bangkok) — ใช้กับ rest_until
+function nowTH(): string {
+  const d = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const ENTITLEMENTS = ["direct_central", "direct_local", "uc", "paid"];
 
@@ -80,7 +87,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ success: false, message: "บริการนี้ถูกยกเลิกแล้ว" }, { status: 409 });
         }
         await conn.query(
-          `UPDATE herb_room_sessions SET status='cancelled' WHERE id=?`,
+          `UPDATE herb_room_sessions SET status='cancelled', rest_until=NULL WHERE id=?`,
           [sessionId]
         );
         await conn.query(
@@ -128,6 +135,55 @@ export async function POST(req: NextRequest) {
         `UPDATE herb_room_sessions SET entitlement = ? WHERE id = ?`,
         [entitlement, sessionId]
       );
+      return NextResponse.json({ success: true });
+    }
+
+    // ---- action: ตั้ง/ยกเลิกเวลาพักคอยก่อนเพิ่มรอบถัดไป ----
+    // body: { action:'set_rest', session_id, rest_minutes: 5|10 }  → ตั้ง rest_until = now + N นาที
+    //       { action:'set_rest', session_id, rest_minutes: 0|null } → ยกเลิกเวลาพัก
+    if (String(body?.action || "") === "set_rest") {
+      const sessionId = Number(body?.session_id);
+      const restMin = body?.rest_minutes === null || body?.rest_minutes === undefined || body?.rest_minutes === ""
+        ? 0 : Number(body?.rest_minutes);
+      if (!Number.isInteger(sessionId) || sessionId <= 0) {
+        return NextResponse.json({ success: false, message: "session_id ไม่ถูกต้อง" }, { status: 400 });
+      }
+      if (restMin !== 0 && restMin !== 5 && restMin !== 10) {
+        return NextResponse.json({ success: false, message: "เวลาพักคอยต้องเป็น 5 หรือ 10 นาที" }, { status: 400 });
+      }
+      const [rows]: any = await pool.query(
+        `SELECT id, status, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date
+         FROM herb_room_sessions WHERE id = ?`,
+        [sessionId]
+      );
+      if (!rows.length) {
+        return NextResponse.json({ success: false, message: "ไม่พบรายการบริการนี้" }, { status: 404 });
+      }
+      if (rows[0].status === "cancelled") {
+        return NextResponse.json({ success: false, message: "ไม่สามารถตั้งเวลาพักของรายการที่ยกเลิกแล้ว" }, { status: 409 });
+      }
+      if (restMin > 0) {
+        // ตั้งเวลาพักได้เฉพาะบริการวันนี้/อนาคต ที่กำลังดำเนินการอยู่
+        if (rows[0].status !== "active" && rows[0].status !== "completed") {
+          return NextResponse.json({ success: false, message: "ไม่สามารถตั้งเวลาพักในสถานะนี้" }, { status: 409 });
+        }
+        if (String(rows[0].service_date) < todayTH()) {
+          return NextResponse.json({ success: false, message: "ไม่สามารถตั้งเวลาพักย้อนหลังได้" }, { status: 400 });
+        }
+        const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+        now.setMinutes(now.getMinutes() + restMin);
+        const p = (n: number) => String(n).padStart(2, "0");
+        const restUntil = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} ${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
+        await pool.query(
+          `UPDATE herb_room_sessions SET rest_until = ? WHERE id = ?`,
+          [restUntil, sessionId]
+        );
+      } else {
+        await pool.query(
+          `UPDATE herb_room_sessions SET rest_until = NULL WHERE id = ?`,
+          [sessionId]
+        );
+      }
       return NextResponse.json({ success: true });
     }
 

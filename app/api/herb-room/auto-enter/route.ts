@@ -39,7 +39,8 @@ export async function POST() {
        INNER JOIN herb_room_sessions s ON s.id = r.session_id
        WHERE s.service_date = ?
          AND s.status != 'cancelled'
-         AND r.status = 'scheduled'`,
+         AND r.status = 'scheduled'
+         AND r.planned_out > r.planned_in`, // เฉพาะรอบที่ระบุเวลาสิ้นสุดแล้ว — รอบ "รอเลือกเวลาอบ" (planned_out=planned_in) ต้องให้ admin เลือก 10/15 เอง
       [today]
     );
 

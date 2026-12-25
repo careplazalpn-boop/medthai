@@ -26,6 +26,13 @@ function nowMinutesTH(): number {
   return nowTH.getHours() * 60 + nowTH.getMinutes();
 }
 
+// "YYYY-MM-DD HH:MM" เวลาไทย — ใช้เทียบ rest_until
+function nowTHHM(): string {
+  const n = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  const p = (x: number) => String(x).padStart(2, "0");
+  return `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())} ${p(n.getHours())}:${p(n.getMinutes())}`;
+}
+
 function timeToMinutes(t: string): number {
   const [h, m] = String(t).split(":").map(Number);
   return (h || 0) * 60 + (m || 0);
@@ -40,7 +47,8 @@ export async function GET(req: NextRequest) {
     const [sessionRows, roundRows]: any = await Promise.all([
       pool.query(
         `SELECT id, DATE_FORMAT(service_date, '%Y-%m-%d') AS service_date, hn, patient_name, id_card_number, phone,
-                entitlement, total_rounds, status, created_by, created_at
+                entitlement, DATE_FORMAT(rest_until, '%Y-%m-%d %H:%i') AS rest_until,
+                total_rounds, status, created_by, created_at
          FROM herb_room_sessions s
          WHERE service_date = ?
          ORDER BY created_at DESC`,
@@ -98,6 +106,7 @@ export async function GET(req: NextRequest) {
       if (e?.code !== "ER_NO_SUCH_TABLE") throw e;
     }
 
+    const nowHM = nowTHHM();
     const sessions = (sessionRows[0] || []).map((s: any) => ({
       id: s.id,
       service_date: s.service_date,
@@ -106,6 +115,10 @@ export async function GET(req: NextRequest) {
       id_card_number: s.id_card_number || "",
       phone: s.phone || "",
       entitlement: s.entitlement || "",
+      rest_until: s.rest_until || null,
+      // ครบเวลาพักแล้ว = rest_until <= now (เฉพาะ session ที่ยังไม่จบ/ยกเลิก)
+      rest_due: !!s.rest_until && String(s.rest_until) <= nowHM
+        && (s.status === "active" || s.status === "completed"),
       total_rounds: s.total_rounds,
       status: s.status,
       created_by: s.created_by || "",

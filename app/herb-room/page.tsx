@@ -230,7 +230,7 @@ function nextStepHint(s: Session): string | null {
     const r = pending.reduce((a, b) => (a.round_no <= b.round_no ? a : b));
     // รอบ "รอเลือกเวลาอบ" (สร้างล่วงหน้าตอนตั้งเวลาพัก) → ให้เลือก 10/15 ตอนถึงเวลา
     if (r.status === "scheduled" && r.planned_in === r.planned_out) {
-      return `รอบ ${r.round_no} เข้ารับบริการ ${r.planned_in} — เมื่อถึงเวลาให้เลือกเวลานึ่ง 2/10/15 นาที`;
+      return `รอบ ${r.round_no} เข้ารับบริการ ${r.planned_in} — เมื่อถึงเวลาให้เลือกเวลานึ่ง 10/15 นาที`;
     }
     if (r.status === "in_service") return `รอบ ${r.round_no} กำลังให้บริการ — กด "สิ้นสุดบริการ" เมื่อครบเวลา`;
     return r.alert === "due_out"
@@ -464,7 +464,7 @@ function RestModal({ session, busy, onChoose, onClose }: {
           </div>
           <p className="text-[11px] text-gray-400 mt-3 text-center leading-relaxed">
             ระบบจะเพิ่มรอบถัดไปให้ทันที — เมื่อครบเวลาพักจะมีเสียงแจ้งเตือน<br />
-            ให้เข้ารับบริการและเลือกเวลานึ่ง 2, 10 หรือ 15 นาที
+            ให้เข้ารับบริการและเลือกเวลานึ่ง 10 หรือ 15 นาที
           </p>
         </div>
       </div>
@@ -1101,7 +1101,7 @@ export default function HerbRoomPage() {
 
   // เพิ่มรอบให้เซสชันเดิม — เวลาเริ่ม = ตอนนี้, เลือกอบ 10 หรือ 15 นาที
   // autoEnter=true (ต่อจากเวลาพัก/"เพิ่มรอบทันที") → รอบใหม่เข้ารับบริการทันที ไม่ต้องกด "เข้าใช้บริการ" ซ้ำ
-  const addRound = async (sessionId: number, duration: 2 | 10 | 15, autoEnter = false) => {
+  const addRound = async (sessionId: number, duration: 10 | 15, autoEnter = false) => {
     setBusySession(sessionId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
@@ -1126,7 +1126,7 @@ export default function HerbRoomPage() {
   };
 
   // เข้ารับบริการรอบที่ "รอเลือกเวลาอบ" (pending) — เลือก 10/15 นาทีแล้วเข้าใช้บริการทันที
-  const enterWithDuration = async (roundId: number, duration: 2 | 10 | 15) => {
+  const enterWithDuration = async (roundId: number, duration: 10 | 15) => {
     setBusyRound(roundId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
@@ -1724,7 +1724,7 @@ export default function HerbRoomPage() {
                               ต้องบันทึกแบบประเมินก่อน (ประเมินแล้ว {s.assessment_count || 0}/{needAssess} ครั้ง)
                             </span>
                           ) : null}
-                          {([2, 10, 15] as const).map(d => (
+                          {([10, 15] as const).map(d => (
                             <button
                               key={d}
                               onClick={() => pendingRound ? enterWithDuration(pendingRound.id, d) : addRound(s.id, d, restContinueFor === s.id)}

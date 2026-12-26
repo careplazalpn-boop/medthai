@@ -56,8 +56,8 @@ export async function POST(req: NextRequest) {
         if (startInMin < 1) {
           return NextResponse.json({ success: false, message: "start_in_minutes ไม่ถูกต้อง" }, { status: 400 });
         }
-      } else if (![2, 10, 15].includes(duration)) {
-        return NextResponse.json({ success: false, message: "กรุณาเลือกเวลานึ่ง 2, 10 หรือ 15 นาที" }, { status: 400 });
+      } else if (![10, 15].includes(duration)) {
+        return NextResponse.json({ success: false, message: "กรุณาเลือกเวลานึ่ง 10 หรือ 15 นาที" }, { status: 400 });
       }
 
       // คำนวณเวลาเริ่ม-สิ้นสุด (HH:MM เวลาไทย) — รอบที่เพิ่มพร้อมกันเรียงต่อเนื่องกัน
@@ -301,7 +301,7 @@ export async function POST(req: NextRequest) {
         const [nh, nm] = nowHM.split(":").map(Number);
         const nowMinTH = (nh || 0) * 60 + (nm || 0);
 
-        let durMin = [2, 10, 15].includes(dur) ? dur : 0;
+        let durMin = [10, 15].includes(dur) ? dur : 0;
         if (durMin === 0) {
           // fallback: ใช้ระยะเวลาที่ผู้ใช้เลือกตอนเพิ่มรอบ (planned_out - planned_in)
           const [ih, im] = String(round.planned_in).slice(0, 5).split(":").map(Number);

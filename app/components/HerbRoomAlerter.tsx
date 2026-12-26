@@ -178,8 +178,9 @@ export default function HerbRoomAlerter() {
         const res = await fetch(`/api/herb-room/dashboard?date=${todayTH()}`);
         const d = await res.json();
         if (!d?.success) return;
-        // admin ทุกคนได้ยินแจ้งเตือนทุกรายการ (ไม่จำกัดเฉพาะผู้บันทึก)
-        const sessions = d.sessions || [];
+        // ✅ แจ้งเตือน (เสียง/notification/title/badge) เฉพาะ admin ที่เป็นผู้บันทึกเซสชันนั้น
+        //    admin คนอื่นเห็นสถานะและกดจัดการได้ตามปกติ แต่ไม่มีเสียงของคนอื่น
+        const sessions = (d.sessions || []).filter((s: any) => s.created_by === user?.name);
         const nRounds = sessions.reduce(
           (c: number, s: any) => c + s.rounds.filter((r: any) => r.alert).length,
           0

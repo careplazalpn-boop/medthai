@@ -161,6 +161,58 @@ function restMinutesLeft(restUntil: string): number {
   return Math.max(0, Math.round((target - now) / 60000));
 }
 
+// ---------- countdown helpers (เวลาไทย) ----------
+// nowTHMs: เวลาไทยปัจจุบันเป็น Date object (local components = เวลาไทย)
+function nowTHMs(): number {
+  const n = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Bangkok" }));
+  return new Date(n.getFullYear(), n.getMonth(), n.getDate(), n.getHours(), n.getMinutes(), n.getSeconds()).getTime();
+}
+
+// เวลาที่เหลือ (ms) ของรอบที่กำลังให้บริการ — เทียบ planned_out ของ service_date นั้น (เฉพาะวันนี้)
+function roundRemainMs(serviceDate: string, plannedOut: string): number {
+  if (serviceDate !== todayTH()) return -1;
+  const [h, m] = String(plannedOut).split(":").map(Number);
+  const [y, mo, d] = serviceDate.split("-").map(Number);
+  const target = new Date(y, mo - 1, d, h || 0, m || 0, 0).getTime();
+  return target - nowTHMs();
+}
+
+// เวลาที่เหลือ (ms) ของเวลาพัก rest_until ("YYYY-MM-DD HH:MM")
+function restRemainMs(restUntil: string): number {
+  const m = restUntil.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return -1;
+  const target = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0).getTime();
+  return target - nowTHMs();
+}
+
+// format ms → "M:SS" (หรือ "X วิ" เมื่อไม่ถึง 1 นาที)
+function fmtCountdown(ms: number): string {
+  if (ms <= 0) return "0:00";
+  const totalSec = Math.floor(ms / 1000);
+  const mm = Math.floor(totalSec / 60);
+  const ss = totalSec % 60;
+  return `${mm}:${String(ss).padStart(2, "0")}`;
+}
+
+// เวลาพักทั้งหมดที่ตั้งไว้ (นาที) — rest_until ลบด้วยเวลาออกของรอบที่จบล่าสุด (เวลาที่กดตั้งเวลาพัก)
+function restTotalMinutes(s: { rest_until?: string | null; service_date: string; rounds: { status: string; actual_out: string | null }[] }): number | null {
+  const m = String(s.rest_until || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return null;
+  const restEnd = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]).getTime();
+  const [y, mo, d] = s.service_date.split("-").map(Number);
+  let startMs = NaN;
+  for (const r of s.rounds) {
+    if (r.status === "finished" && r.actual_out) {
+      const [h, mi] = String(r.actual_out).split(":").map(Number);
+      const t = new Date(y, mo - 1, d, h || 0, mi || 0).getTime();
+      if (Number.isNaN(startMs) || t > startMs) startMs = t;
+    }
+  }
+  if (Number.isNaN(startMs)) return null;
+  const diff = Math.round((restEnd - startMs) / 60000);
+  return diff > 0 && diff <= 120 ? diff : null;
+}
+
 function sessionStatusBadge(s: Session["status"]) {
   switch (s) {
     case "completed": return { text: "เสร็จสิ้น", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
@@ -178,7 +230,7 @@ function nextStepHint(s: Session): string | null {
     const r = pending.reduce((a, b) => (a.round_no <= b.round_no ? a : b));
     // รอบ "รอเลือกเวลาอบ" (สร้างล่วงหน้าตอนตั้งเวลาพัก) → ให้เลือก 10/15 ตอนถึงเวลา
     if (r.status === "scheduled" && r.planned_in === r.planned_out) {
-      return `รอบ ${r.round_no} เข้ารับบริการ ${r.planned_in} — เมื่อถึงเวลาให้เลือกเวลานึ่ง 10/15 นาที`;
+      return `รอบ ${r.round_no} เข้ารับบริการ ${r.planned_in} — เมื่อถึงเวลาให้เลือกเวลานึ่ง 2/10/15 นาที`;
     }
     if (r.status === "in_service") return `รอบ ${r.round_no} กำลังให้บริการ — กด "สิ้นสุดบริการ" เมื่อครบเวลา`;
     return r.alert === "due_out"
@@ -412,7 +464,7 @@ function RestModal({ session, busy, onChoose, onClose }: {
           </div>
           <p className="text-[11px] text-gray-400 mt-3 text-center leading-relaxed">
             ระบบจะเพิ่มรอบถัดไปให้ทันที — เมื่อครบเวลาพักจะมีเสียงแจ้งเตือน<br />
-            ให้เข้ารับบริการและเลือกเวลานึ่ง 10 หรือ 15 นาที
+            ให้เข้ารับบริการและเลือกเวลานึ่ง 2, 10 หรือ 15 นาที
           </p>
         </div>
       </div>
@@ -839,6 +891,8 @@ export default function HerbRoomPage() {
   const [dashLimit, setDashLimit] = useState(10);
   const [assessFor, setAssessFor] = useState<Session | null>(null);
   const [restFor, setRestFor] = useState<Session | null>(null); // modal ถามรอบต่อไปหลัง finish
+  // tick ทุก 1 วิ สำหรับ countdown เวลาบริการ/เวลาพัก (render เฉพาะตัวเลข ไม่กระทบ logic)
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   // ---------- data ----------
   const fetchDashboard = useCallback(async (date: string) => {
@@ -867,7 +921,20 @@ export default function HerbRoomPage() {
     return () => clearInterval(t);
   }, [isAdmin, serviceDate, fetchDashboard]);
 
+  // tick เวลาทุก 1 วินาที เพื่อให้ countdown เดิน (เฉพาะหน้า dashboard ที่แสดง countdown)
+  useEffect(() => {
+    if (tab !== "dashboard") return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [tab]);
+
   // ---------- actions ----------
+  // ล้างข้อความผลลัพธ์ทุกครั้งที่สลับแท็บ — กันข้อความ "บันทึกเรียบร้อยแล้ว" ค้างแสดงตอนเปิดฟอร์มใหม่
+  useEffect(() => {
+    setFormError("");
+    setFormOk("");
+  }, [tab]);
+
   const doSearch = async () => {
     const kw = keyword.trim();
     if (kw.length < 2) return;
@@ -1034,7 +1101,7 @@ export default function HerbRoomPage() {
 
   // เพิ่มรอบให้เซสชันเดิม — เวลาเริ่ม = ตอนนี้, เลือกอบ 10 หรือ 15 นาที
   // autoEnter=true (ต่อจากเวลาพัก/"เพิ่มรอบทันที") → รอบใหม่เข้ารับบริการทันที ไม่ต้องกด "เข้าใช้บริการ" ซ้ำ
-  const addRound = async (sessionId: number, duration: 10 | 15, autoEnter = false) => {
+  const addRound = async (sessionId: number, duration: 2 | 10 | 15, autoEnter = false) => {
     setBusySession(sessionId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
@@ -1059,7 +1126,7 @@ export default function HerbRoomPage() {
   };
 
   // เข้ารับบริการรอบที่ "รอเลือกเวลาอบ" (pending) — เลือก 10/15 นาทีแล้วเข้าใช้บริการทันที
-  const enterWithDuration = async (roundId: number, duration: 10 | 15) => {
+  const enterWithDuration = async (roundId: number, duration: 2 | 10 | 15) => {
     setBusyRound(roundId);
     try {
       const res = await fetch("/api/herb-room/rounds", {
@@ -1153,9 +1220,13 @@ export default function HerbRoomPage() {
   };
 
   // นับ alert ทั้งหมด (admin ทุกคนได้ยินแจ้งเตือน ไม่จำกัดเฉพาะผู้บันทึก)
+  // นับเฉพาะ alert ของเซสชันที่ admin ปัจจุบันเป็นผู้บันทึก — เสียง/beep จะดังเฉพาะคนนี้
   const alertCount = useMemo(
-    () => sessions.reduce((n, s) => n + s.rounds.filter(r => r.alert).length, 0),
-    [sessions]
+    () => sessions.reduce((n, s) =>
+      n + (s.created_by && s.created_by === user?.name
+        ? s.rounds.filter(r => r.alert).length
+        : 0), 0),
+    [sessions, user?.name]
   );
 
   // สรุปสิ่งที่ต้องดำเนินการวันนี้ — แสดงเป็น chips เหนือรายการ
@@ -1459,13 +1530,14 @@ export default function HerbRoomPage() {
                             </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-100 text-sky-800 border border-sky-300">
-                              <Clock className="w-3 h-3" /> รออีกประมาณ {restMinutesLeft(s.rest_until || "")} นาที
+                              <Clock className="w-3 h-3" /> พัก {restTotalMinutes(s) ?? "-"} นาที · คงเหลือ {fmtCountdown(restRemainMs(s.rest_until || ""))}
                             </span>
                           )}
                           <button
                             onClick={() => toggleAddRound(s)}
-                            disabled={busySession === s.id}
-                            className={`ml-auto px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 disabled:opacity-50 ${
+                            disabled={busySession === s.id || addRoundFor === s.id}
+                            title={addRoundFor === s.id ? "กรุณาเลือกเวลานึ่ง หรือกดปิดก่อน" : undefined}
+                            className={`ml-auto px-3 py-1.5 rounded-lg text-xs font-bold text-white flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed ${
                               s.rest_due ? "bg-emerald-600 hover:bg-emerald-700 animate-pulse" : "bg-sky-600 hover:bg-sky-700"
                             }`}
                           >
@@ -1500,6 +1572,8 @@ export default function HerbRoomPage() {
                   // เลขลำดับเรียงจากมากไปน้อย — รายการใหม่สุดได้เลขสูงสุด คงที่ไม่ขยับ
                   const rowNo = sortedSessions.length - ((safeDashPage - 1) * dashLimit + sIdx);
                   const sb = sessionStatusBadge(s.status);
+                  // admin ผู้บันทึกเท่านั้นที่ได้แจ้งเตือน (เสียง/กระพริบ) — ตรงกับเงื่อนไข alertCount
+                  const isOwner = !!s.created_by && s.created_by === user?.name;
                   const roundsExpanded = !!expandedSessions[s.id];
                   const COLLAPSED_COUNT = 3;
                   const visibleRounds = roundsExpanded ? s.rounds : s.rounds.slice(0, COLLAPSED_COUNT);
@@ -1578,7 +1652,9 @@ export default function HerbRoomPage() {
                             <>
                               <button
                                 onClick={() => toggleAddRound(s)}
-                                className={`px-3 py-1.5 border border-emerald-600 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 flex items-center gap-1 ${s.rest_due ? "ring-2 ring-emerald-400 animate-pulse" : ""}`}
+                                disabled={s.rounds.some(r => r.status === "in_service") || addRoundFor === s.id}
+                                title={addRoundFor === s.id ? "กรุณาเลือกเวลานึ่ง หรือกดปิดก่อน" : s.rounds.some(r => r.status === "in_service") ? "กรุณายืนยันสิ้นสุดรอบที่กำลังให้บริการก่อน" : undefined}
+                                className={`px-3 py-1.5 border border-emerald-600 text-emerald-700 rounded-lg text-xs font-semibold hover:bg-emerald-50 flex items-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed ${s.rest_due ? "ring-2 ring-emerald-400 animate-pulse" : ""}`}
                               >
                                 <UserCheck className="w-3.5 h-3.5" /> {s.rest_due ? "เข้ารับบริการรอบต่อไป" : "เพิ่มรอบ"}
                               </button>
@@ -1618,7 +1694,7 @@ export default function HerbRoomPage() {
                           {s.rest_due ? (
                             <><BellRing className="w-4 h-4 animate-pulse" /> ถึงเวลาเข้ารอบต่อไป — กด "เพิ่มรอบ" เพื่อให้บริการ</>
                           ) : (
-                            <><Clock className="w-4 h-4" /> รอเวลาเข้ารอบต่อไป — อีกประมาณ {restMinutesLeft(s.rest_until)} นาที</>
+                            <><Clock className="w-4 h-4" /> พัก {restTotalMinutes(s) ?? "-"} นาที · คงเหลือ {fmtCountdown(restRemainMs(s.rest_until))}</>
                           )}
                           <button
                             onClick={() => clearRest(s.id)}
@@ -1648,7 +1724,7 @@ export default function HerbRoomPage() {
                               ต้องบันทึกแบบประเมินก่อน (ประเมินแล้ว {s.assessment_count || 0}/{needAssess} ครั้ง)
                             </span>
                           ) : null}
-                          {([10, 15] as const).map(d => (
+                          {([2, 10, 15] as const).map(d => (
                             <button
                               key={d}
                               onClick={() => pendingRound ? enterWithDuration(pendingRound.id, d) : addRound(s.id, d, restContinueFor === s.id)}
@@ -1669,7 +1745,7 @@ export default function HerbRoomPage() {
                         )}
                         {visibleRounds.map(r => {
                           const rb = roundStatusBadge(r);
-                          const hasAlert = !!r.alert;
+                          const hasAlert = !!r.alert && isOwner;
                           return (
                             <div key={r.id} className={`px-4 py-3 flex flex-wrap items-center gap-3 ${hasAlert ? "bg-amber-50" : ""} ${r.status === "cancelled" ? "opacity-60" : ""}`}>
                               <div className="w-14 text-sm font-bold text-gray-500">รอบ {r.round_no}</div>
@@ -1685,20 +1761,38 @@ export default function HerbRoomPage() {
                               {r.actual_out && (
                                 <div className="text-xs text-gray-500">ออก {r.actual_out}</div>
                               )}
+                              {/* countdown เวลาคงเหลือของรอบที่กำลังให้บริการ (เฉพาะวันนี้) */}
+                              {r.status === "in_service" && (() => {
+                                const remain = roundRemainMs(s.service_date, r.planned_out);
+                                if (remain < 0) return null;
+                                const urgent = remain <= 60_000;
+                                return (
+                                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold border ${
+                                    urgent ? "bg-red-600 text-white border-red-700 animate-pulse" : "bg-sky-100 text-sky-800 border-sky-300"
+                                  }`} title="เวลาคงเหลือจนถึงเวลาที่กำหนดให้ออก">
+                                    <Clock className="w-3 h-3" /> เวลาคงเหลือ {fmtCountdown(remain)}
+                                  </span>
+                                );
+                              })()}
                               <span className={`px-2 py-0.5 rounded-full text-xs font-semibold border ${rb.cls}`}>{rb.text}</span>
-                              {r.alert === "due_out" && (
+                              {/* badge ครบเวลา: กระพริบ+เสียงเฉพาะ admin ผู้บันทึก (isOwner) — คนอื่นเห็นปกติไม่กระพริบ กันเสียง/ภาพไม่ sync กัน */}
+                              {r.alert === "due_out" && (isOwner ? (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-600 text-white animate-pulse shadow-sm">
                                   <BellRing className="w-3.5 h-3.5" /> ครบเวลาแล้ว
                                 </span>
-                              )}
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-gray-200 text-gray-600 border border-gray-300">
+                                  ครบเวลาแล้ว
+                                </span>
+                              ))}
 
                               <div className="ml-auto flex gap-2">
                                 {r.status === "scheduled" && (
                                   <button
                                     // รอบ "รอเลือกเวลาอบ" (planned_out=planned_in) ต้องเลือก 10/15 นาทีก่อนเข้าใช้บริการ
                                     onClick={() => r.planned_in === r.planned_out ? toggleAddRound(s) : roundAction(r.id, "enter")}
-                                    disabled={busyRound === r.id}
-                                    title="บันทึกเวลาที่ผู้รับบริการเข้าห้องอบ"
+                                    disabled={busyRound === r.id || (r.planned_in === r.planned_out && addRoundFor === s.id)}
+                                    title={r.planned_in === r.planned_out && addRoundFor === s.id ? "กรุณาเลือกเวลานึ่ง หรือกดปิดก่อน" : "บันทึกเวลาที่ผู้รับบริการเข้าห้องอบ"}
                                     className="px-3 py-1.5 bg-emerald-600 text-white rounded-lg text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50 flex items-center gap-1"
                                   >
                                     {busyRound === r.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5" />}

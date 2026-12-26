@@ -206,7 +206,7 @@ export default function HerbRoomAlerter() {
             if (!notifiedRef.current.has(key)) {
               try {
                 new Notification("ถึงเวลาเข้ารับบริการรอบต่อไป", {
-                  body: `${s.patient_name || ""} — เข้าห้องอบและเลือกเวลานึ่ง 10/15 นาที`,
+                  body: `${s.patient_name || ""} — เข้าห้องอบและเลือกเวลานึ่ง 2/10/15 นาที`,
                 });
               } catch { /* ignore */ }
             }

@@ -56,8 +56,8 @@ export async function POST(req: NextRequest) {
         if (startInMin < 1) {
           return NextResponse.json({ success: false, message: "start_in_minutes ไม่ถูกต้อง" }, { status: 400 });
         }
-      } else if (duration !== 10 && duration !== 15) {
-        return NextResponse.json({ success: false, message: "กรุณาเลือกเวลานึ่ง 10 หรือ 15 นาที" }, { status: 400 });
+      } else if (![2, 10, 15].includes(duration)) {
+        return NextResponse.json({ success: false, message: "กรุณาเลือกเวลานึ่ง 2, 10 หรือ 15 นาที" }, { status: 400 });
       }
 
       // คำนวณเวลาเริ่ม-สิ้นสุด (HH:MM เวลาไทย) — รอบที่เพิ่มพร้อมกันเรียงต่อเนื่องกัน
@@ -74,6 +74,11 @@ export async function POST(req: NextRequest) {
             planned_in: toHHMM(baseMin + i * duration),
             planned_out: toHHMM(baseMin + (i + 1) * duration),
           }));
+
+      // ✅ กันเวลาเพี้ยน (เช่น NaN → "NaN:NaN" → DB เก็บเป็น 00:00:00) — ต้องเป็น HH:MM เท่านั้น
+      if (slots.some(r => !TIME_RE.test(r.planned_in) || !TIME_RE.test(r.planned_out))) {
+        return NextResponse.json({ success: false, message: "คำนวณเวลาไม่ถูกต้อง กรุณาลองใหม่" }, { status: 500 });
+      }
 
       const conn = await pool.getConnection();
       try {
@@ -97,6 +102,15 @@ export async function POST(req: NextRequest) {
         if (String(session.service_date).slice(0, 10) < todayTH()) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "ไม่สามารถเพิ่มรอบให้บริการย้อนหลังได้" }, { status: 400 });
+        }
+        // ✅ ห้ามเพิ่มรอบขณะมีรอบที่กำลังให้บริการอยู่ — ต้องสิ้นสุดรอบนั้นก่อน
+        const [svcRows]: any = await conn.query(
+          `SELECT COUNT(*) AS c FROM herb_room_rounds WHERE session_id = ? AND status = 'in_service'`,
+          [sessionId]
+        );
+        if (Number(svcRows[0]?.c) > 0) {
+          await conn.rollback();
+          return NextResponse.json({ success: false, message: "กรุณายืนยันสิ้นสุดรอบที่กำลังให้บริการก่อนจึงจะเพิ่มรอบใหม่ได้" }, { status: 409 });
         }
         const [cntRows]: any = await conn.query(
           `SELECT COUNT(*) AS c, MAX(round_no) AS max_no FROM herb_room_rounds WHERE session_id = ?`,
@@ -279,15 +293,37 @@ export async function POST(req: NextRequest) {
           await conn.rollback();
           return NextResponse.json({ success: false, message: "รอบนี้ถูกดำเนินการแล้ว" }, { status: 409 });
         }
-        // duration=10|15 → รอบ "รอเลือกเวลาอบ" (planned_out=planned_in): คำนวณ planned_out = planned_in + duration
+        // ✅ นับเวลาอบจาก "เวลาที่กดเข้าใช้บริการ" ไม่ใช่ตอนเพิ่มรอบ:
+        //    planned_in = ตอนนี้, planned_out = ตอนนี้ + duration
+        //    duration: รอบ pending ใช้ค่าที่ส่งมา / รอบปกติใช้ช่วงเวลาที่ตั้งไว้ตอนเพิ่มรอบ (out-in)
         const dur = Number(body?.duration);
+        const nowHM = nowTH().slice(11, 16); // "HH:MM" เวลาไทย
+        const [nh, nm] = nowHM.split(":").map(Number);
+        const nowMinTH = (nh || 0) * 60 + (nm || 0);
+
+        let durMin = [2, 10, 15].includes(dur) ? dur : 0;
+        if (durMin === 0) {
+          // fallback: ใช้ระยะเวลาที่ผู้ใช้เลือกตอนเพิ่มรอบ (planned_out - planned_in)
+          const [ih, im] = String(round.planned_in).slice(0, 5).split(":").map(Number);
+          const [oh, om] = String(round.planned_out).slice(0, 5).split(":").map(Number);
+          durMin = (((oh || 0) * 60 + (om || 0)) - ((ih || 0) * 60 + (im || 0)) + 1440) % 1440;
+          // ✅ กันรอบที่ planned_out เสีย (เช่น 00:00:00) — diff จะได้ ~1440 นาที
+          //    ซึ่งทำให้ newOut กลับมาเป็น 00:00 อีก (บั๊กวนลูป) → ยอมเฉพาะช่วงเวลาที่สมเหตุสมผล
+          if (durMin <= 0 || durMin > 120) durMin = 0;
+        }
+
         const sets = ["status='in_service'", "actual_in_at=?"];
         const params: any[] = [nowTH()];
-        if (dur === 10 || dur === 15) {
-          const [ph, pm] = String(round.planned_in).slice(0, 5).split(":").map(Number);
-          const outMin = (((ph || 0) * 60 + (pm || 0) + dur) % 1440 + 1440) % 1440;
-          sets.push("planned_out=?");
-          params.push(`${String(Math.floor(outMin / 60)).padStart(2, "0")}:${String(outMin % 60).padStart(2, "0")}`);
+        if (durMin > 0) {
+          const outMin = (nowMinTH + durMin) % 1440;
+          const toHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+          const newIn = nowHM;
+          const newOut = toHHMM(outMin);
+          // ✅ กันเวลาเพี้ยน — ถ้าคำนวณไม่ได้ให้คงเวลาเดิมไว้ (ไม่เขียน 00:00 ทับ)
+          if (TIME_RE.test(newIn) && TIME_RE.test(newOut)) {
+            sets.push("planned_in=?", "planned_out=?");
+            params.push(newIn, newOut);
+          }
         }
         params.push(roundId);
         await conn.query(`UPDATE herb_room_rounds SET ${sets.join(", ")} WHERE id=?`, params);

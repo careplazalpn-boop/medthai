@@ -888,7 +888,7 @@ export default function HerbRoomPage() {
   const [busySession, setBusySession] = useState<number | null>(null);
   const [expandedSessions, setExpandedSessions] = useState<Record<number, boolean>>({});
   const [dashPage, setDashPage] = useState(1);
-  const [dashLimit, setDashLimit] = useState(10);
+  const [dashLimit, setDashLimit] = useState(20);
   const [assessFor, setAssessFor] = useState<Session | null>(null);
   const [restFor, setRestFor] = useState<Session | null>(null); // modal ถามรอบต่อไปหลัง finish
   // tick ทุก 1 วิ สำหรับ countdown เวลาบริการ/เวลาพัก (render เฉพาะตัวเลข ไม่กระทบ logic)

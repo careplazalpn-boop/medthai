@@ -140,6 +140,12 @@ export default function BookingPage() {
   const [dialogTherapist, setDialogTherapist] = useState<string>("");
   const [offTherapists, setOffTherapists] = useState<string[]>([]);
   const [togglingAll, setTogglingAll] = useState(false);
+  // 📊 สถิติการปิด/เปิดบริการของหมอนวดแต่ละคน (จาก therapist_off_log)
+  const [offStatsOpen, setOffStatsOpen] = useState(false);
+  const [offStats, setOffStats] = useState<any[] | null>(null);
+  const [offStatsLoading, setOffStatsLoading] = useState(false);
+  const [offStatsFrom, setOffStatsFrom] = useState("");
+  const [offStatsTo, setOffStatsTo] = useState("");
   const [addPatientDialog, setAddPatientDialog] = useState(false);
   const [noHN, setNoHN] = useState(false);
   const [hn, setHn] = useState("");
@@ -297,14 +303,17 @@ export default function BookingPage() {
     const generalTherapists = therapists.filter(t => t.therapist_type !== 1);
 
     generalTherapists.forEach(t => {
-      // ถ้าหมอหยุดทั้งวัน = ไม่มี Capacity เลยในวันนั้น
-      if (offTherapists.includes(t.name)) return;
-
       const disabledByT = disabledSlots[t.name] || [];
       const bookedByT = bookedSlots[t.name] || [];
 
-      // Capacity เริ่มต้นคือจำนวน Time Slot ทั้งหมด
+      // Capacity เริ่มต้นคือจำนวน Time Slot ทั้งหมด (รวมคนที่ปิดทั้งวันด้วย)
       totalCap += timeSlots.length;
+
+      // ✅ ปิดทั้งวัน → นับทุกช่วงเวลาเป็น "ปิดบริการ" (ก่อนหน้านี้ถูกข้าม → สถิติรวมเพี้ยน)
+      if (offTherapists.includes(t.name)) {
+        totalDisabled += timeSlots.length;
+        return;
+      }
 
       timeSlots.forEach(slot => {
         const isSlotDisabled = disabledByT.includes(slot);
@@ -346,6 +355,66 @@ export default function BookingPage() {
       return { slot, capacity, booked, available: capacity - booked };
     });
   }, [timeSlots, therapists, bookedSlots, disabledSlots, offTherapists]);
+
+  // map สถิติการปิดบริการตามชื่อหมอ (therapist_off_log เก็บด้วย therapist.name)
+  const offStatMap = useMemo(() => {
+    const m: Record<string, any> = {};
+    (offStats || []).forEach((s: any) => { m[s.therapist_name] = s; });
+    return m;
+  }, [offStats]);
+
+  // แถวสรุปสำหรับ modal: ทุกหมอ + จำนวนวันที่ปิด/ปิด slot (เรียงคนที่ปิดมากขึ้นก่อน)
+  const offStatRows = useMemo(() => {
+    return therapists
+      .map(t => {
+        const s = offStatMap[t.name] || {};
+        const dayDates = Number(s.closed_days || 0);
+        const slotUnits = Number(s.closed_slots || 0);
+        return { t, dayDates, slotUnits, s };
+      })
+      .sort((a, b) => (b.dayDates + b.slotUnits) - (a.dayDates + a.slotUnits));
+  }, [therapists, offStatMap]);
+
+  // ผลรวมทั้งตารางสำหรับ footer "รวม"
+  const offStatTotals = useMemo(() => {
+    return offStatRows.reduce(
+      (acc, r) => ({
+        days: acc.days + r.dayDates,
+        slots: acc.slots + r.slotUnits,
+        closes: acc.closes + Number(r.s.close_actions || 0),
+        opens: acc.opens + Number(r.s.open_actions || 0),
+      }),
+      { days: 0, slots: 0, closes: 0, opens: 0 }
+    );
+  }, [offStatRows]);
+
+  const loadOffStats = async (from?: string, to?: string) => {
+    setOffStatsLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (from) params.set("from", from);
+      if (to) params.set("to", to);
+      const qs = params.toString();
+      const res = await fetch(`/api/therapist-off-stats${qs ? `?${qs}` : ""}`);
+      const data = await res.json();
+      setOffStats(data?.success ? data.stats : []);
+    } catch {
+      setOffStats([]);
+    } finally {
+      setOffStatsLoading(false);
+    }
+  };
+
+  const openOffStats = () => {
+    setOffStatsOpen(true);
+    loadOffStats(offStatsFrom, offStatsTo);
+  };
+
+  const applyOffStatsRange = (from: string, to: string) => {
+    setOffStatsFrom(from);
+    setOffStatsTo(to);
+    loadOffStats(from, to);
+  };
 
   const formatPhone = (value: string) => {
     const digits = value.replace(/\D/g, "");
@@ -971,6 +1040,16 @@ export default function BookingPage() {
                 : "ปิดทั้งวัน (วันหยุด)"}
             </button>
           )}
+          {isAdminView && !isGuest && (
+            <button
+              onClick={openOffStats}
+              className="flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-600 shadow-sm transition hover:bg-slate-50"
+              title="สรุปสถิติการปิด/เปิดบริการของหมอนวดแต่ละคน"
+            >
+              <ClipboardList className="h-3.5 w-3.5" />
+              สถิติการปิดบริการ
+            </button>
+          )}
         </div>
 
         {/* ===== Therapist & slots rendering ===== */}
@@ -1183,7 +1262,7 @@ export default function BookingPage() {
                         {date && !isGuest && (
                           <button
                             onClick={() => toggleSlot(t.name, slot)}
-                            disabled={isServiceDone}
+                            disabled={isServiceDone || isOff}
                             className={`flex cursor-pointer items-center justify-center gap-1 rounded-xl py-1.5 text-xs font-semibold text-white shadow-sm transition active:scale-95 ${
                               isServiceDone
                                 ? "cursor-not-allowed bg-sky-400 opacity-70"
@@ -1193,7 +1272,7 @@ export default function BookingPage() {
                                 ? "bg-rose-500 hover:bg-rose-600"
                                 : "bg-emerald-500 hover:bg-emerald-600"
                             } ${hasSpecialBed || (isBooked && !isSlotDisabled) ? "cursor-not-allowed opacity-60" : ""}`}
-                            title={isServiceDone ? "ให้บริการสำเร็จแล้ว ไม่สามารถเปิด/ปิดช่องเวลานี้ได้" : hasSpecialBed ? "ไม่สามารถปิดช่องเวลานี้ได้เนื่องจากมีการจองเตียงพิเศษแล้ว" : isBooked && !isSlotDisabled ? "ไม่สามารถปิดช่องเวลานี้ได้เนื่องจากมีการจองคิวแล้ว" : "เปิด/ปิด การให้บริการช่องเวลานี้"}
+                            title={isServiceDone ? "ให้บริการสำเร็จแล้ว ไม่สามารถเปิด/ปิดช่องเวลานี้ได้" : isOff ? "ปิดให้บริการทั้งวันแล้ว ไม่สามารถเปิด/ปิดช่วงเวลาได้" : hasSpecialBed ? "ไม่สามารถปิดช่องเวลานี้ได้เนื่องจากมีการจองเตียงพิเศษแล้ว" : isBooked && !isSlotDisabled ? "ไม่สามารถปิดช่องเวลานี้ได้เนื่องจากมีการจองคิวแล้ว" : "เปิด/ปิด การให้บริการช่องเวลานี้"}
                           >
                             {isServiceDone ? <CheckCircle2 className="h-3.5 w-3.5" /> : isSlotDisabled ? <X className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
                             <span>{isServiceDone ? "สำเร็จ" : isSlotDisabled ? "ปิดอยู่" : "เปิดอยู่"}</span>
@@ -1340,6 +1419,112 @@ export default function BookingPage() {
             </Dialog.Content>
           </Dialog.Portal>
         </Dialog.Root>
+
+        {/* ===== Modal สถิติการปิด/เปิดบริการของหมอนวด ===== */}
+        {offStatsOpen && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4" onClick={() => setOffStatsOpen(false)}>
+            <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="flex items-center justify-between bg-gradient-to-r from-slate-700 to-slate-600 px-5 py-4">
+                <div className="flex items-center gap-2 text-white">
+                  <ClipboardList className="h-5 w-5" />
+                  <span className="font-extrabold">สถิติการปิด/เปิดบริการของหมอนวด</span>
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium">ไม่รวมวันหยุด</span>
+                </div>
+                <button onClick={() => setOffStatsOpen(false)} className="rounded-full p-1 text-white/80 hover:bg-white/10 hover:text-white">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="border-b border-slate-100 px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <span className="font-semibold text-slate-500">ช่วงวันที่:</span>
+                  <input
+                    type="date"
+                    value={offStatsFrom}
+                    onChange={e => applyOffStatsRange(e.target.value, offStatsTo)}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  />
+                  <span className="text-slate-400">ถึง</span>
+                  <input
+                    type="date"
+                    value={offStatsTo}
+                    onChange={e => applyOffStatsRange(offStatsFrom, e.target.value)}
+                    className="rounded-lg border border-slate-300 px-2 py-1 text-xs"
+                  />
+                  {(offStatsFrom || offStatsTo) && (
+                    <button
+                      onClick={() => applyOffStatsRange("", "")}
+                      className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+                    >
+                      ล้างช่วงเวลา
+                    </button>
+                  )}
+                  <span className="ml-auto text-[10px] text-slate-400">
+                    {offStatsFrom || offStatsTo ? `ข้อมูลวันที่ ${offStatsFrom || "เริ่มต้น"} — ${offStatsTo || "ปัจจุบัน"}` : "แสดงทั้งหมด"}
+                  </span>
+                </div>
+              </div>
+              <div className="overflow-y-auto p-4">
+                {offStatsLoading ? (
+                  <div className="flex justify-center py-10"><Loader2 className="h-8 w-8 animate-spin text-emerald-600" /></div>
+                ) : offStats === null || offStats.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    {offStatsFrom || offStatsTo
+                      ? "ไม่มีข้อมูลในช่วงวันที่ที่เลือก"
+                      : "ยังไม่มีข้อมูลสถิติ — ระบบเริ่มบันทึกตั้งแต่มีการปิด/เปิดบริการครั้งถัดไป"}
+                  </div>
+                ) : (
+                  <>
+                    <p className="mb-3 text-[11px] text-slate-400">
+                      * นับเฉพาะการปิด/เปิดที่เกิดขึ้นหลังเปิดใช้งานฟีเจอร์นี้ (ข้อมูลย้อนหลังก่อนหน้านี้ไม่มีบันทึก)
+                    </p>
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
+                          <th className="py-2 pr-2 font-bold">ผู้ให้บริการ</th>
+                          <th className="py-2 pr-2 text-center font-bold">ปิดทั้งวัน (วัน)</th>
+                          <th className="py-2 pr-2 text-center font-bold">ปิดช่วงเวลา (ช่วง)</th>
+                          <th className="py-2 pr-2 text-center font-bold">ครั้งที่ปิด</th>
+                          <th className="py-2 pr-2 text-center font-bold">เปิดคืน</th>
+                          <th className="py-2 text-center font-bold">ปิดล่าสุด</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {offStatRows.map(({ t, dayDates, slotUnits, s }) => (
+                          <tr key={t.name} className={dayDates + slotUnits > 0 ? "" : "text-slate-300"}>
+                            <td className="py-2 pr-2 font-semibold text-slate-700">{t.shortname || t.name}</td>
+                            <td className="py-2 pr-2 text-center">
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${dayDates > 0 ? "bg-rose-100 text-rose-700" : "bg-slate-100 text-slate-400"}`}>{dayDates}</span>
+                            </td>
+                            <td className="py-2 pr-2 text-center">
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${slotUnits > 0 ? "bg-amber-100 text-amber-700" : "bg-slate-100 text-slate-400"}`}>{slotUnits}</span>
+                            </td>
+                            <td className="py-2 pr-2 text-center text-slate-500">{s.close_actions ?? 0}</td>
+                            <td className="py-2 pr-2 text-center text-slate-500">{s.open_actions ?? 0}</td>
+                            <td className="py-2 text-center text-xs text-slate-500">{s.last_off_date ? formatThaiDateLabel(s.last_off_date) : "-"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-700">
+                          <td className="py-2 pr-2">รวม</td>
+                          <td className="py-2 pr-2 text-center">
+                            <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-700">{offStatTotals.days}</span>
+                          </td>
+                          <td className="py-2 pr-2 text-center">
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">{offStatTotals.slots}</span>
+                          </td>
+                          <td className="py-2 pr-2 text-center">{offStatTotals.closes}</td>
+                          <td className="py-2 pr-2 text-center">{offStatTotals.opens}</td>
+                          <td className="py-2 text-center">-</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ===== Alert popup ===== */}
         <AnimatePresence>

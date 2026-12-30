@@ -41,6 +41,17 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      // 📌 บันทึก log การปิด/เปิดทั้งวันของทุกคน (best-effort — ล้มเหลวไม่กระทบ toggle หลัก)
+      try {
+        const vals = allRows.map((r: any) => [r.name, "day", date, null, "admin", targetOff ? "close" : "open", 1]);
+        await conn.query(
+          "INSERT INTO therapist_off_log (therapist_name, off_type, off_date, time_slot, actor_role, action, is_holiday) VALUES ?",
+          [vals]
+        );
+      } catch (logErr: any) {
+        console.error("therapist off log (all) error:", logErr?.sqlMessage || logErr?.message);
+      }
+
       conn.release();
       return NextResponse.json({ success: true, off: targetOff });
     }
@@ -57,10 +68,26 @@ export async function POST(req: NextRequest) {
       disabledSlots = rows[0].disabled_slots.split(",").map((d: string) => d.trim()).filter(Boolean);
     }
 
+    // ตัวแปรสำหรับบันทึก log การปิด/เปิด (กำหนดค่าตาม branch ด้านล่าง)
+    let logType: "day" | "slot" = "day";
+    let logSlot: string | null = null;
+    let logAction: "close" | "open" = "close";
+
     if (slot) {
       // ==========================================
       // จัดการระดับ Slot เวลา
       // ==========================================
+      // 🛑 ห้ามเปิด/ปิดช่วงเวลาในวันที่ปิดทั้งวันอยู่แล้ว — สถานะทุกช่วงเวลาถูกควบคุมโดยการปิด/เปิดทั้งวัน
+      const dayClosed = offDates.some(d => d === date || d.startsWith(date + "|"));
+      if (dayClosed) {
+        conn.release();
+        return NextResponse.json(
+          { success: false, error: "ผู้ให้บริการปิดให้บริการทั้งวันในวันนี้ ไม่สามารถเปิด/ปิดช่วงเวลาได้" },
+          { status: 409 }
+        );
+      }
+      logType = "slot";
+      logSlot = slot;
       const targetPrefix = `${date}|${slot}`;
       // หาว่ามี slot นี้ถูกบันทึกไว้ไหม (เช็คจาก prefix เพื่อรองรับทั้งแบบมีและไม่มี role ต่อท้าย)
       const existingItem = disabledSlots.find(d => d.startsWith(targetPrefix));
@@ -81,10 +108,12 @@ export async function POST(req: NextRequest) {
 
         // อนุญาตให้ลบ (เปิดสล็อตคืน)
         disabledSlots = disabledSlots.filter(d => d !== existingItem);
+        logAction = "open";
       } else {
         // 🟢 กรณีไม่มี = ต้องการ "ปิด"
         // บันทึกโดยฝัง Role ลงไปด้วย
         disabledSlots.push(`${targetPrefix}|${userRole}`);
+        logAction = "close";
       }
 
     } else {
@@ -109,9 +138,11 @@ export async function POST(req: NextRequest) {
 
         // อนุญาตให้ลบ
         offDates = offDates.filter(d => d !== existingItem);
+        logAction = "open";
       } else {
         // 🟢 ต้องการ "ปิด" วันนี้
         offDates.push(`${date}|${userRole}`);
+        logAction = "close";
       }
     }
 
@@ -124,6 +155,16 @@ export async function POST(req: NextRequest) {
         therapist
       ]
     );
+
+    // 📌 บันทึก log การปิด/เปิด (best-effort — ล้มเหลวไม่กระทบ toggle หลัก)
+    try {
+      await conn.query(
+        "INSERT INTO therapist_off_log (therapist_name, off_type, off_date, time_slot, actor_role, action, is_holiday) VALUES (?,?,?,?,?,?,0)",
+        [therapist, logType, date, logSlot, userRole, logAction]
+      );
+    } catch (logErr: any) {
+      console.error("therapist off log error:", logErr?.sqlMessage || logErr?.message);
+    }
 
     conn.release();
     return NextResponse.json({ 

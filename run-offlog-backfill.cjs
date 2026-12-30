@@ -42,7 +42,10 @@ function parseEntry(entry) {
   });
 
   const [therapists] = await conn.query("SELECT name, off_date, disabled_slots FROM therapist");
+  const [slotRows] = await conn.query("SELECT slot FROM time_slot ORDER BY id ASC");
+  const allSlots = (slotRows || []).map(r => String(r.slot));
   const total = therapists.length;
+  console.log(`time_slots: ${allSlots.length}`);
 
   // ---- ขั้นที่ 1: หา "วันหยุด" = วันที่ที่ทุกคนปิดทั้งวันพร้อมกัน (admin ปิดทีเดียว) ----
   const dayCountByDate = new Map(); // date -> Set(therapist)
@@ -60,8 +63,35 @@ function parseEntry(entry) {
       if (p) slotEntries.push(p.type === "slot" ? p : { ...p, type: "slot", slot: p.slot || null });
     }
     // disabled_slots entry ที่ parse ได้เป็น day (ไม่มี slot) ให้ข้าม — format ผิดปกติ
-    const validSlots = slotEntries.filter(s => s.type === "slot" && s.slot);
-    perTherapist.push({ name: t.name, dayEntries, slotEntries: validSlots });
+    // + กัน duplicate (date|slot) ที่อาจซ้ำใน CSV เดิม
+    const seenSlot = new Set();
+    const validSlots = slotEntries.filter(s => {
+      if (s.type !== "slot" || !s.slot) return false;
+      const k = `${s.date}|${s.slot}`;
+      if (seenSlot.has(k)) return false;
+      seenSlot.add(k);
+      return true;
+    });
+
+    // 🔵 วันที่ปิดครบทุกช่วงเวลา → ยกระดับเป็น "ปิดทั้งวัน" (นับเป็น day ไม่ใช่ slot)
+    const slotsByDate = new Map(); // date -> { slots:Set, role }
+    for (const s of validSlots) {
+      if (!slotsByDate.has(s.date)) slotsByDate.set(s.date, { slots: new Set(), role: s.role || "user" });
+      const g = slotsByDate.get(s.date);
+      g.slots.add(s.slot);
+      if (s.role === "admin") g.role = "admin";
+    }
+    const remainingSlots = [];
+    for (const [d, g] of slotsByDate) {
+      const isFullDay = allSlots.length > 0 && allSlots.every(sl => g.slots.has(sl));
+      if (isFullDay) {
+        dayEntries.push({ type: "day", date: d, slot: null, role: g.role });
+      } else {
+        for (const s of validSlots.filter(x => x.date === d)) remainingSlots.push(s);
+      }
+    }
+
+    perTherapist.push({ name: t.name, dayEntries, slotEntries: remainingSlots });
     for (const d of dayEntries) {
       if (!dayCountByDate.has(d.date)) dayCountByDate.set(d.date, new Set());
       dayCountByDate.get(d.date).add(t.name);
@@ -92,17 +122,20 @@ function parseEntry(entry) {
 
   // ---- ขั้นที่ 3: สร้าง log close สำหรับสถานะที่ปิดอยู่แต่ยังไม่มีใน log ----
   const inserts = [];
+  const insertedKeys = new Set();
+  const pushOnce = (row) => {
+    const key = `${row[0]}|${row[1]}|${String(row[2]).slice(0, 10)}|${row[3] || ""}`;
+    if (closedKeys.has(key) || insertedKeys.has(key)) return;
+    insertedKeys.add(key);
+    inserts.push(row);
+  };
   for (const t of perTherapist) {
     for (const d of t.dayEntries) {
-      const key = `${t.name}|day|${d.date}|`;
-      if (closedKeys.has(key)) continue;
-      inserts.push([t.name, "day", d.date, null, d.role, "close", holidayDates.has(d.date) ? 1 : 0]);
+      pushOnce([t.name, "day", d.date, null, d.role, "close", holidayDates.has(d.date) ? 1 : 0]);
     }
     for (const s of t.slotEntries) {
       if (!s.slot) continue;
-      const key = `${t.name}|slot|${s.date}|${s.slot}`;
-      if (closedKeys.has(key)) continue;
-      inserts.push([t.name, "slot", s.date, s.slot, s.role || "user", "close", 0]);
+      pushOnce([t.name, "slot", s.date, s.slot, s.role || "user", "close", 0]);
     }
   }
 

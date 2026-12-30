@@ -116,6 +116,26 @@ export async function POST(req: NextRequest) {
         logAction = "close";
       }
 
+      // 🔵 ถ้าปิดครบทุกช่วงเวลาของวันนี้แล้ว → ยกระดับเป็น "ปิดทั้งวัน" อัตโนมัติ
+      // (คง slot entries เดิมไว้ — เผื่อเปิดทั้งวันคืนแล้วต้องการปิด slot ซ้ำตามเดิม)
+      if (logAction === "close") {
+        const [slotRows]: any = await conn.query("SELECT slot FROM time_slot ORDER BY id ASC");
+        const allSlots = (slotRows as any[]).map(r => String(r.slot));
+        if (allSlots.length > 0) {
+          const closedToday = new Set(
+            disabledSlots
+              .filter(d => d.startsWith(`${date}|`))
+              .map(d => d.split("|")[1])
+          );
+          if (allSlots.every(s => closedToday.has(s)) &&
+              !offDates.some(d => d === date || d.startsWith(date + "|"))) {
+            offDates.push(`${date}|${userRole}`);
+            logType = "day";
+            logSlot = null;
+          }
+        }
+      }
+
     } else {
       // ==========================================
       // จัดการระดับ วันไม่มา (ทั้งวัน)
